@@ -41,7 +41,7 @@ export default function OnboardingForm({
             type="text"
             required
             defaultValue={initialPropertyName}
-            placeholder="Contoh: Koperasi Hotel Grand Santhi"
+            placeholder="Contoh: Koperasi Hotel Nusantara"
             className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
           />
         </div>

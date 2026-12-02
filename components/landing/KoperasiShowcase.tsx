@@ -22,9 +22,9 @@ type ShowcaseTab = "dashboard" | "pinjaman" | "payroll" | "member"
 
 const PROPERTIES = [
   {
-    id: "santhi",
-    name: "Koperasi Hotel Grand Santhi",
-    code: "GSD-DPS",
+    id: "nusantara",
+    name: "Koperasi Nusantara Hotel",
+    code: "NTH-DPS",
     members: 86,
     aset: 642500000,
     pinjaman: 284000000,
