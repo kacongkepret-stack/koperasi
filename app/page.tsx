@@ -129,10 +129,10 @@ export default async function LandingPage() {
               <Sparkles size={13} /> Operating System Koperasi Karyawan &amp; Hotel
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-[46px] font-black tracking-tight text-slate-900 leading-[1.15] mb-5">
-              <span>Kelola Koperasi Multi-Properti</span>
+            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black tracking-tight text-slate-900 leading-[1.15] mb-5">
+              <span>Koperasi Multi-Properti</span>
               <span className="block mt-1 bg-clip-text text-transparent bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600">
-                Akurat, Cash-Basis &amp; Siap Audit.
+                Otomatis &amp; Cash-Basis.
               </span>
             </h1>
 
@@ -248,8 +248,8 @@ export default async function LandingPage() {
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-700 text-[10px] font-bold uppercase tracking-widest mb-4">
             <Sparkles size={13} /> 4 Pilar Utama KoperasiHub
           </div>
-          <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-slate-900 mb-3">
-            Dibangun untuk Menggantikan Spreadsheet yang Rentan Human Error
+          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 mb-3">
+            Solusi Modern Pengganti Rekap Excel Manual
           </h2>
           <p className="text-sm text-slate-600">
             Setiap alur dirancang sesuai siklus gajian bulanan HRD dan pertanggungjawaban RAT tahunan.
@@ -358,8 +358,10 @@ export default async function LandingPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-          {Object.values(PLANS).map((plan) => (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
+          {Object.values(PLANS)
+            .filter((plan) => plan.allowCheckout)
+            .map((plan) => (
             <div
               key={plan.id}
               className={`bg-white rounded-2xl p-6 border flex flex-col justify-between transition-all hover:shadow-lg ${
@@ -379,16 +381,10 @@ export default async function LandingPage() {
                 </div>
                 <p className="text-xs text-slate-500 mb-4">{plan.tagline}</p>
                 <div className="mb-5">
-                  {plan.price > 0 ? (
-                    <>
-                      <span className="text-2xl font-black text-slate-900">
-                        {formatRupiah(plan.price)}
-                      </span>
-                      <span className="text-xs text-slate-500"> / bulan</span>
-                    </>
-                  ) : (
-                    <span className="text-2xl font-black text-slate-900">Custom</span>
-                  )}
+                  <span className="text-2xl font-black text-slate-900">
+                    {formatRupiah(plan.price)}
+                  </span>
+                  <span className="text-xs text-slate-500"> / bulan</span>
                 </div>
                 <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-xl px-3 py-2.5 mb-4 space-y-1">
                   <div>{plan.membersDesc}</div>
@@ -412,7 +408,7 @@ export default async function LandingPage() {
                     : "bg-slate-900 hover:bg-slate-800 text-white"
                 }`}
               >
-                {plan.allowCheckout ? "Mulai Trial 14 Hari" : "Hubungi Kami"}
+                Mulai Trial 14 Hari
               </Link>
             </div>
           ))}

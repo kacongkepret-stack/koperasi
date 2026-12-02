@@ -160,7 +160,7 @@ export function HeroWindowPreview() {
       </div>
 
       {/* Floating Glass Badge Top-Left */}
-      <div className="hidden sm:flex absolute -top-5 -left-6 bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-xl rounded-2xl px-3.5 py-2.5 items-center gap-2.5 z-20">
+      <div className="hidden sm:flex absolute -top-9 left-4 bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-xl rounded-2xl px-3.5 py-2 items-center gap-2.5 z-20">
         <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
           <ShieldCheck size={16} />
         </div>

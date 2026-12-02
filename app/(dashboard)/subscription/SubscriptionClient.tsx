@@ -210,8 +210,10 @@ export default function SubscriptionClient({ initialData }: { initialData: Subsc
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Object.values(PLANS).map((p) => {
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {Object.values(PLANS)
+            .filter((p) => p.allowCheckout)
+            .map((p) => {
             const price = cycle === "annual" ? p.annualPrice : p.price
             const isCurrent = p.id === initialData.planKey
             return (

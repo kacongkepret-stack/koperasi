@@ -67,8 +67,10 @@ export default function PricingPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {Object.values(PLANS).map((plan) => {
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
+          {Object.values(PLANS)
+            .filter((plan) => plan.allowCheckout)
+            .map((plan) => {
             const displayPrice = cycle === "annual" ? plan.annualPrice : plan.price
             return (
               <div
@@ -84,18 +86,12 @@ export default function PricingPage() {
                   <p className="text-xs text-slate-500 mt-1 mb-5">{plan.tagline}</p>
 
                   <div className="mb-5">
-                    {displayPrice > 0 ? (
-                      <>
-                        <div className="text-3xl font-black text-slate-900">
-                          {formatRupiah(displayPrice)}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          per {cycle === "annual" ? "tahun" : "bulan"}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="text-3xl font-black text-slate-900">Hubungi Sales</div>
-                    )}
+                    <div className="text-3xl font-black text-slate-900">
+                      {formatRupiah(displayPrice)}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      per {cycle === "annual" ? "tahun" : "bulan"}
+                    </div>
                   </div>
 
                   <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 text-xs font-semibold text-slate-700 mb-5 space-y-1">
@@ -121,7 +117,7 @@ export default function PricingPage() {
                       : "bg-slate-900 hover:bg-slate-800 text-white"
                   }`}
                 >
-                  {plan.allowCheckout ? "Mulai Trial 14 Hari" : "Konsultasi Enterprise"}
+                  Mulai Trial 14 Hari
                 </Link>
               </div>
             )
