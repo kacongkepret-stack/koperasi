@@ -19,8 +19,13 @@ export default function RootLayout({
 }) {
   return (
     <html lang="id">
-      <body className={`${inter.className} min-h-screen bg-slate-50 relative`}>
-        <div className="fixed inset-0 bg-grid-pattern pointer-events-none z-[-1]" />
+      <body className={`${inter.className} min-h-screen relative`}>
+        <div
+          className="fixed inset-0 bg-koperasi-wallpaper pointer-events-none z-[-1]"
+          aria-hidden="true"
+        >
+          <div className="absolute inset-0 bg-white/30" />
+        </div>
         <ConfirmDialogProvider>
           {children}
           <Toaster position="top-right" richColors closeButton />

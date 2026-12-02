@@ -141,7 +141,7 @@ export default function DashboardShell({
 
       <aside
         className={cn(
-          "bg-white border-r border-slate-200 transition-all duration-300 ease-in-out flex flex-col shrink-0 z-50",
+          "bg-white/90 backdrop-blur-md border-r border-slate-200/80 transition-all duration-300 ease-in-out flex flex-col shrink-0 z-50",
           "fixed inset-y-0 left-0 md:relative md:translate-x-0",
           isMobileMenuOpen ? "translate-x-0 w-64 shadow-2xl" : "-translate-x-full w-64 md:w-auto",
           "md:flex",

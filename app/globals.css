@@ -85,7 +85,7 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary;
+    @apply text-foreground antialiased selection:bg-primary/20 selection:text-primary;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 
@@ -96,9 +96,11 @@
   }
 }
 
-/* Premium SaaS Background Pattern */
-.bg-grid-pattern {
-  background-image: linear-gradient(to right, rgba(0, 0, 0, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.03) 1px, transparent 1px);
-  background-size: 24px 24px;
+/* Custom KoperasiHub Ambient SaaS Wallpaper */
+.bg-koperasi-wallpaper {
+  background-color: #f8fafc;
+  background-image: url("/bg-koperasi.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }

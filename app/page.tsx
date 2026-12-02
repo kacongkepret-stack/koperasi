@@ -59,7 +59,7 @@ export default async function LandingPage() {
   ]
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 relative overflow-x-hidden">
+    <div className="min-h-screen bg-slate-50/35 text-slate-900 relative overflow-x-hidden">
       {/* Subtle Architectural Ambient Glows */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className="absolute -top-40 -left-40 w-[600px] h-[600px] bg-emerald-500/10 rounded-full blur-[140px]" />
