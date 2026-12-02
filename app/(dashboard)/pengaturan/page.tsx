@@ -9,6 +9,7 @@ import { useAuthStore } from "@/store/authStore"
 import { useLoanStore } from "@/store/loanStore"
 import { useMemberStore } from "@/store/memberStore"
 import { createClient } from "@/lib/supabase/client"
+import { PasswordInput } from "@/components/ui/password-input"
 
 type TabType = "profil" | "departemen" | "pengeluaran" | "operasional" | "historis" | "keamanan"
 
@@ -629,26 +630,26 @@ export default function PengaturanPage() {
                     <label className="text-[11px] font-semibold text-slate-700 uppercase">
                       Password Baru
                     </label>
-                    <input
-                      type="password"
+                    <PasswordInput
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       minLength={8}
-                      required
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                      showLockIcon={false}
+                      className="rounded-md bg-white py-2"
+                      placeholder="Minimal 8 karakter"
                     />
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-semibold text-slate-700 uppercase">
                       Konfirmasi Password Baru
                     </label>
-                    <input
-                      type="password"
+                    <PasswordInput
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       minLength={8}
-                      required
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                      showLockIcon={false}
+                      className="rounded-md bg-white py-2"
+                      placeholder="Ulangi password baru"
                     />
                   </div>
                   <button

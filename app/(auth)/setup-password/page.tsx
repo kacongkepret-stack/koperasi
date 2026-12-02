@@ -1,5 +1,6 @@
 import { ShieldCheck } from "lucide-react"
 import { setupPasswordAction } from "./actions"
+import { PasswordInput } from "@/components/ui/password-input"
 
 export default async function SetupPasswordPage({
   searchParams,
@@ -32,13 +33,11 @@ export default async function SetupPasswordPage({
             <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
               Kata Sandi Baru
             </label>
-            <input
+            <PasswordInput
               name="password"
-              type="password"
-              required
               minLength={8}
               placeholder="Minimal 8 karakter + angka"
-              className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              autoComplete="new-password"
             />
           </div>
 
@@ -46,13 +45,11 @@ export default async function SetupPasswordPage({
             <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
               Konfirmasi Kata Sandi
             </label>
-            <input
+            <PasswordInput
               name="confirmPassword"
-              type="password"
-              required
               minLength={8}
               placeholder="Ulangi kata sandi baru"
-              className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              autoComplete="new-password"
             />
           </div>
 

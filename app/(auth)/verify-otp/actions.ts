@@ -54,6 +54,16 @@ export async function resendOtpAction(formData: FormData) {
     redirect('/verify-otp?email=' + encodeURIComponent(email) + '&error=' + encodeURIComponent('Tunggu sebentar sebelum meminta kode OTP baru.'))
   }
 
+  const mode = String(formData.get('mode') || 'otp')
+  const proto = headerStore.get('x-forwarded-proto') || 'http'
+  const host = headerStore.get('x-forwarded-host') || headerStore.get('host')
+  const runtimeOrigin =
+    process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('localhost')
+      ? process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '')
+      : host
+      ? `${proto}://${host}`
+      : 'http://localhost:3000'
+
   if (isConfiguredSecret(process.env.RESEND_API_KEY) && isConfiguredSecret(process.env.SUPABASE_SERVICE_ROLE_KEY)) {
     const dbUser = await prisma.user.findUnique({
       where: { email },
@@ -76,8 +86,14 @@ export async function resendOtpAction(formData: FormData) {
     }
   } else {
     const supabase = await createClient()
-    await supabase.auth.resend({ type: 'signup', email })
+    await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: {
+        emailRedirectTo: `${runtimeOrigin}/auth/callback?next=/onboarding`,
+      },
+    })
   }
 
-  redirect('/verify-otp?email=' + encodeURIComponent(email) + '&sent=1')
+  redirect('/verify-otp?email=' + encodeURIComponent(email) + `&mode=${mode}&sent=1`)
 }

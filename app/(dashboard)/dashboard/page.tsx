@@ -28,6 +28,7 @@ import { useSettingsStore } from "@/store/settingsStore"
 import { useLoanStore } from "@/store/loanStore"
 import { useMemberStore } from "@/store/memberStore"
 import { createClient } from "@/lib/supabase/client"
+import { PasswordInput } from "@/components/ui/password-input"
 
 const BULAN_NAMES = [
   "Januari",
@@ -466,13 +467,12 @@ function MemberDashboard() {
                 <label className="text-[11px] font-semibold text-slate-700 uppercase">
                   Password Baru
                 </label>
-                <input
-                  type="password"
-                  required
+                <PasswordInput
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm"
+                  showLockIcon={false}
+                  className="rounded-md bg-white py-2"
                   placeholder="Minimal 8 karakter"
                 />
               </div>

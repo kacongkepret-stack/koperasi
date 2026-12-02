@@ -1,6 +1,7 @@
 import Link from "next/link"
-import { ArrowLeft, ArrowRight, Lock, Mail } from "lucide-react"
+import { ArrowLeft, ArrowRight, Mail } from "lucide-react"
 import { loginAction } from "./actions"
+import { PasswordInput } from "@/components/ui/password-input"
 
 export default async function LoginPage({
   searchParams,
@@ -79,16 +80,11 @@ export default async function LoginPage({
                   Lupa Password?
                 </Link>
               </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  name="password"
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
-                />
-              </div>
+              <PasswordInput
+                name="password"
+                placeholder="••••••••"
+                autoComplete="current-password"
+              />
             </div>
 
             <button

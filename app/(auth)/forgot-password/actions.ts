@@ -1,5 +1,6 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 
@@ -9,10 +10,19 @@ export async function forgotPasswordAction(formData: FormData) {
     redirect('/forgot-password?error=' + encodeURIComponent('Masukkan alamat email Anda.'))
   }
 
+  const headerStore = await headers()
+  const proto = headerStore.get('x-forwarded-proto') || 'http'
+  const host = headerStore.get('x-forwarded-host') || headerStore.get('host')
+  const appUrl =
+    process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('localhost')
+      ? process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '')
+      : host
+      ? `${proto}://${host}`
+      : 'http://localhost:3000'
+
   const supabase = await createClient()
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${appUrl}/setup-password`,
+    redirectTo: `${appUrl}/auth/callback?next=/setup-password`,
   })
 
   if (error) {

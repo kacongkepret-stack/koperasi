@@ -55,6 +55,15 @@ export async function registerOwnerAction(formData: FormData) {
     redirect('/register?error=' + encodeURIComponent('Email sudah terdaftar. Silakan Login atau gunakan email lain.'))
   }
 
+  const originProto = headerStore.get('x-forwarded-proto') || 'http'
+  const originHost = headerStore.get('x-forwarded-host') || headerStore.get('host')
+  const runtimeOrigin =
+    process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('localhost')
+      ? process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '')
+      : originHost
+      ? `${originProto}://${originHost}`
+      : 'http://localhost:3000'
+
   const hasServiceRole = isConfiguredSecret(process.env.SUPABASE_SERVICE_ROLE_KEY)
   const hasResend = isConfiguredSecret(process.env.RESEND_API_KEY) && hasServiceRole
 
@@ -99,6 +108,7 @@ export async function registerOwnerAction(formData: FormData) {
       email,
       password,
       options: {
+        emailRedirectTo: `${runtimeOrigin}/auth/callback?next=/onboarding`,
         data: { full_name: ownerName, role: 'OWNER' },
       },
     })
@@ -182,5 +192,5 @@ export async function registerOwnerAction(formData: FormData) {
     redirect('/onboarding')
   }
 
-  redirect('/verify-otp?email=' + encodeURIComponent(email))
+  redirect('/verify-otp?email=' + encodeURIComponent(email) + `&mode=${hasResend ? 'otp' : 'link'}`)
 }
