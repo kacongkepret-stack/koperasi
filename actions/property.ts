@@ -204,3 +204,115 @@ export async function updateActivePropertyAction(data: {
     return { success: false, error: err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.' }
   }
 }
+
+export async function updatePropertyByIdAction(
+  propertyId: string,
+  data: { name: string; code?: string; address?: string; phone?: string }
+) {
+  try {
+    const [role, ctx] = await Promise.all([getUserRole(), getUserContext()])
+    if (!ctx.user || !ctx.tenantId) throw new Error('Unauthorized')
+    if (!['OWNER', 'GM', 'SUPER_ADMIN'].includes(role)) {
+      throw new Error('Hanya Owner atau GM yang dapat mengubah properti.')
+    }
+
+    await verifyTenantSubscription()
+
+    const prop = await prisma.property.findFirst({
+      where:
+        role === 'SUPER_ADMIN'
+          ? { id: propertyId, deletedAt: null }
+          : { id: propertyId, tenant_id: ctx.tenantId, deletedAt: null },
+    })
+    if (!prop) throw new Error('Properti tidak ditemukan.')
+
+    await prisma.property.update({
+      where: { id: prop.id },
+      data: {
+        name: data.name.trim(),
+        code: data.code?.trim() || null,
+        address: data.address?.trim() || null,
+        phone: data.phone?.trim() || null,
+      },
+    })
+
+    await writeAuditLog(prisma, {
+      tenantId: prop.tenant_id,
+      propertyId: prop.id,
+      actorId: ctx.user.id,
+      action: 'EDIT_PROPERTY_META',
+      entity: 'Property',
+      entityId: prop.id,
+      afterState: data,
+    })
+
+    revalidatePath('/', 'layout')
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Gagal mengubah properti.' }
+  }
+}
+
+export async function archivePropertyAction(propertyId: string) {
+  try {
+    const [role, ctx] = await Promise.all([getUserRole(), getUserContext()])
+    if (!ctx.user || !ctx.tenantId) throw new Error('Unauthorized')
+    if (!['OWNER', 'SUPER_ADMIN'].includes(role)) {
+      throw new Error('Hanya Owner yang dapat menghapus/mengarsipkan cabang properti.')
+    }
+
+    await verifyTenantSubscription()
+
+    const prop = await prisma.property.findFirst({
+      where:
+        role === 'SUPER_ADMIN'
+          ? { id: propertyId, deletedAt: null }
+          : { id: propertyId, tenant_id: ctx.tenantId, deletedAt: null },
+    })
+    if (!prop) throw new Error('Properti tidak ditemukan.')
+
+    const totalProps = await prisma.property.count({
+      where: { tenant_id: prop.tenant_id, deletedAt: null },
+    })
+    if (totalProps <= 1) {
+      throw new Error('Tidak dapat menghapus satu-satunya properti yang tersisa.')
+    }
+
+    await prisma.property.update({
+      where: { id: prop.id },
+      data: { deletedAt: new Date() },
+    })
+
+    const cookieStore = await cookies()
+    if (cookieStore.get('active_property_id')?.value === prop.id) {
+      const nextProp = await prisma.property.findFirst({
+        where: { tenant_id: prop.tenant_id, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+      })
+      if (nextProp) {
+        cookieStore.set('active_property_id', nextProp.id, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          maxAge: 30 * 24 * 60 * 60,
+          path: '/',
+        })
+      }
+    }
+
+    await writeAuditLog(prisma, {
+      tenantId: prop.tenant_id,
+      propertyId: prop.id,
+      actorId: ctx.user.id,
+      action: 'ARCHIVE_PROPERTY',
+      entity: 'Property',
+      entityId: prop.id,
+      beforeState: { name: prop.name },
+    })
+
+    revalidatePath('/', 'layout')
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Gagal mengarsipkan properti.' }
+  }
+}

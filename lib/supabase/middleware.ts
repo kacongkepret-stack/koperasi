@@ -11,7 +11,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith('/forgot-password') ||
     pathname.startsWith('/auth/')
 
-  const publicPaths = ['/', '/pricing']
+  const publicPaths = ['/', '/pricing', '/manual', '/terms', '/privacy']
   const isPublicRoute =
     publicPaths.includes(pathname) ||
     pathname.startsWith('/invoice/') ||

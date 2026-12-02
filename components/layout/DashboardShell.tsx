@@ -22,6 +22,7 @@ import {
   Crown,
   ShieldCheck,
   Plus,
+  History,
 } from "lucide-react"
 import { useUIStore } from "@/store/uiStore"
 import { useAuthStore, type SaaSRole } from "@/store/authStore"
@@ -96,7 +97,10 @@ export default function DashboardShell({
   const saasNav = [
     ...(canSwitchProperty ? [{ name: "Kelola Properti", href: "/properties", icon: Building2 }] : []),
     ...(["OWNER", "GM", "ADMIN", "SUPER_ADMIN"].includes(saasRole)
-      ? [{ name: "Langganan & Billing", href: "/subscription", icon: Crown }]
+      ? [
+          { name: "Langganan & Billing", href: "/subscription", icon: Crown },
+          { name: "Audit Log", href: "/audit-log", icon: History },
+        ]
       : []),
     ...(saasRole === "SUPER_ADMIN"
       ? [{ name: "Super Admin SaaS", href: "/super-admin", icon: ShieldCheck }]

@@ -3,6 +3,8 @@
 import { formatRupiah } from "@/lib/utils"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowDownToLine, Calendar, Trash2 } from "lucide-react"
+import { toast } from "sonner"
+import { useConfirm } from "@/components/providers/ConfirmDialogProvider"
 import { useAuthStore } from "@/store/authStore"
 import { useMemberStore } from "@/store/memberStore"
 import { useTransactionStore, type Transaction } from "@/store/transactionStore"
@@ -11,23 +13,26 @@ export default function SimpananPage() {
   const { user } = useAuthStore()
   const { members } = useMemberStore()
   const { transactions, deleteTransaction } = useTransactionStore()
+  const confirm = useConfirm()
 
   const isAdmin = user?.role === "admin"
   const myData = members.find((m) => m.id === user?.memberId || m.nik === user?.nik)
 
   const handleDeleteTransaction = async (tx: Transaction) => {
-    if (
-      !confirm(
-        "Apakah Anda yakin ingin menghapus transaksi ini? Saldo simpanan wajib anggota akan dikurangi sesuai nominal transaksi."
-      )
-    )
-      return
+    const ok = await confirm({
+      title: "Hapus Transaksi Simpanan Wajib?",
+      description:
+        "Apakah Anda yakin ingin menghapus transaksi ini? Saldo simpanan wajib anggota akan dikurangi sesuai nominal transaksi.",
+      confirmLabel: "Ya, Hapus",
+      variant: "danger",
+    })
+    if (!ok) return
 
     const res = await deleteTransaction(tx.id)
     if (!res.success) {
-      alert(res.error || "Gagal menghapus transaksi.")
+      toast.error(res.error || "Gagal menghapus transaksi.")
     } else {
-      alert("Transaksi berhasil dihapus!")
+      toast.success("Transaksi simpanan wajib berhasil dihapus.")
     }
   }
 

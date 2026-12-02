@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { PLANS, EXTRA_MEMBER_MONTHLY_RATE } from "@/lib/plans"
 import { formatRupiah } from "@/lib/utils"
 import { generateExtraMemberInvoice, generateInvoiceAndSnapToken } from "@/actions/billing"
+import { toast } from "sonner"
 
 interface SubscriptionData {
   tenantId: string
@@ -47,11 +48,11 @@ export default function SubscriptionClient({ initialData }: { initialData: Subsc
     try {
       const res = await generateInvoiceAndSnapToken(planId, cycle, extraQuotaInput)
       if (res.invoice_number) {
-        if (res.error) alert(res.error)
+        if (res.error) toast.warning(res.error)
         router.push(`/invoice/${res.invoice_number}`)
         router.refresh()
       } else {
-        alert(res.error || "Gagal membuat invoice.")
+        toast.error(res.error || "Gagal membuat invoice.")
       }
     } finally {
       setLoadingPlan(null)
@@ -63,11 +64,11 @@ export default function SubscriptionClient({ initialData }: { initialData: Subsc
     try {
       const res = await generateExtraMemberInvoice(addonMembers)
       if (res.invoice_number) {
-        if (res.error) alert(res.error)
+        if (res.error) toast.warning(res.error)
         router.push(`/invoice/${res.invoice_number}`)
         router.refresh()
       } else {
-        alert(res.error || "Gagal membuat invoice add-on.")
+        toast.error(res.error || "Gagal membuat invoice add-on.")
       }
     } finally {
       setLoadingAddon(false)

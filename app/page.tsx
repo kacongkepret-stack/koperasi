@@ -458,9 +458,18 @@ export default async function LandingPage() {
             KoperasiHub SaaS
           </div>
           <div>Platform Manajemen Koperasi Simpan Pinjam Multi-Properti.</div>
-          <div className="flex gap-5 font-semibold">
+          <div className="flex flex-wrap gap-5 font-semibold">
+            <Link href="/manual" className="hover:text-slate-900">
+              Panduan Sistem
+            </Link>
             <Link href="/pricing" className="hover:text-slate-900">
               Harga
+            </Link>
+            <Link href="/terms" className="hover:text-slate-900">
+              Syarat & Ketentuan
+            </Link>
+            <Link href="/privacy" className="hover:text-slate-900">
+              Privasi
             </Link>
             <Link href="/login" className="hover:text-slate-900">
               Masuk

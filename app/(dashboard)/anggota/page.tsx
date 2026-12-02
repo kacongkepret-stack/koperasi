@@ -1,14 +1,41 @@
 "use client"
 
 import { useState } from "react"
+import * as XLSX from "xlsx"
+import { toast } from "sonner"
 import { useMemberStore, type Anggota } from "@/store/memberStore"
 import { formatRupiah, cn } from "@/lib/utils"
-import { Search, Filter, MoreHorizontal, Briefcase, Calendar, Plus, X, KeyRound } from "lucide-react"
+import {
+  Search,
+  Filter,
+  MoreHorizontal,
+  Briefcase,
+  Calendar,
+  Plus,
+  X,
+  KeyRound,
+  Pencil,
+  Trash2,
+  FileSpreadsheet,
+  Download,
+  Upload,
+} from "lucide-react"
 import { useAuthStore } from "@/store/authStore"
 import { useSettingsStore } from "@/store/settingsStore"
+import { useConfirm } from "@/components/providers/ConfirmDialogProvider"
 
 export default function AnggotaPage() {
-  const { members, addMember, setSaldoAwal, distributeMemberShu } = useMemberStore()
+  const confirmDialog = useConfirm()
+  const {
+    members,
+    addMember,
+    updateMemberProfile,
+    provisionMemberAuth,
+    deleteMember,
+    bulkImportMembers,
+    setSaldoAwal,
+    distributeMemberShu,
+  } = useMemberStore()
   const { user } = useAuthStore()
   const { departments } = useSettingsStore()
 
@@ -16,12 +43,39 @@ export default function AnggotaPage() {
   const [selectedDept, setSelectedDept] = useState("Semua")
   const [selectedUser, setSelectedUser] = useState<Anggota | null>(null)
   const [isAddMode, setIsAddMode] = useState(false)
+  const [isEditProfileMode, setIsEditProfileMode] = useState(false)
+  const [isPortalModalOpen, setIsPortalModalOpen] = useState(false)
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false)
   const [isEditSaldoMode, setIsEditSaldoMode] = useState(false)
   const [isBagiShuMode, setIsBagiShuMode] = useState(false)
+
   const [saldoForm, setSaldoForm] = useState({ pokok: 0, wajib: 0, shu: 0 })
   const [shuForm, setShuForm] = useState({ totalHak: 0, dicairkan: 0 })
-  const [createdPinBanner, setCreatedPinBanner] = useState<{ nama: string; email: string; pin: string } | null>(null)
+  const [editProfileForm, setEditProfileForm] = useState({
+    nama: "",
+    departemen: "",
+    status: "Aktif" as "Aktif" | "Inaktif",
+    app_role: "MEMBER" as "MEMBER" | "ADMIN",
+  })
+  const [portalEmail, setPortalEmail] = useState("")
+  const [createdPinBanner, setCreatedPinBanner] = useState<{
+    nama: string
+    email: string
+    pin: string
+  } | null>(null)
   const [saving, setSaving] = useState(false)
+
+  const [importRows, setImportRows] = useState<
+    Array<{
+      nik: string
+      nama: string
+      departemen: string
+      status: "Aktif" | "Inaktif"
+      saldo_pokok: number
+      saldo_wajib: number
+      saldo_shu: number
+    }>
+  >([])
 
   const [formData, setFormData] = useState({
     nik: "",
@@ -32,7 +86,10 @@ export default function AnggotaPage() {
     app_role: "MEMBER" as "MEMBER" | "ADMIN",
   })
 
-  const deptList = ["Semua", ...Array.from(new Set([...departments, ...members.map((m) => m.departemen)]))]
+  const deptList = [
+    "Semua",
+    ...Array.from(new Set([...departments, ...members.map((m) => m.departemen)])),
+  ]
 
   const filteredData = members.filter((anggota) => {
     const matchesSearch =
@@ -55,8 +112,9 @@ export default function AnggotaPage() {
         app_role: formData.app_role,
       })
       if (!res.success) {
-        alert(res.error || "Gagal menambahkan anggota.")
+        toast.error(res.error || "Gagal menambahkan anggota.")
       } else {
+        toast.success(`Anggota "${formData.nama}" berhasil ditambahkan!`)
         if (res.tempPin && formData.email) {
           setCreatedPinBanner({
             nama: formData.nama,
@@ -79,6 +137,74 @@ export default function AnggotaPage() {
     }
   }
 
+  const handleDownloadTemplate = () => {
+    const templateRows = [
+      {
+        NIK: "budi@hotel",
+        NAMA: "Budi Santoso",
+        DEPARTEMEN: departments[0] || "Front Office",
+        STATUS: "Aktif",
+        SALDO_POKOK: 0,
+        SALDO_WAJIB: 1000000,
+        SALDO_SHU: 0,
+      },
+    ]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(templateRows), "Template Anggota")
+    XLSX.writeFile(wb, "Template_Import_Anggota_KoperasiHub.xlsx")
+  }
+
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const buf = await file.arrayBuffer()
+      const wb = XLSX.read(buf)
+      const ws = wb.Sheets[wb.SheetNames[0]]
+      const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws)
+
+      const parsed = json
+        .map((row) => ({
+          nik: String(row.NIK || row.nik || row.Username || "").trim(),
+          nama: String(row.NAMA || row.nama || row.Nama || "").trim(),
+          departemen: String(row.DEPARTEMEN || row.departemen || row.Dept || "Umum").trim(),
+          status: (String(row.STATUS || row.status || "Aktif").trim() === "Inaktif"
+            ? "Inaktif"
+            : "Aktif") as "Aktif" | "Inaktif",
+          saldo_pokok: Number(row.SALDO_POKOK || row.saldo_pokok || 0) || 0,
+          saldo_wajib: Number(row.SALDO_WAJIB || row.saldo_wajib || 0) || 0,
+          saldo_shu: Number(row.SALDO_SHU || row.saldo_shu || 0) || 0,
+        }))
+        .filter((r) => r.nik && r.nama)
+
+      setImportRows(parsed)
+      if (parsed.length === 0) {
+        toast.error("Tidak ditemukan baris valid dengan kolom NIK dan NAMA.")
+      }
+    } catch {
+      toast.error("Gagal membaca file Excel.")
+    }
+  }
+
+  const handleExecuteImport = async () => {
+    if (importRows.length === 0) return
+    setSaving(true)
+    try {
+      const res = await bulkImportMembers(importRows)
+      if (!res.success) {
+        toast.error(res.error || "Gagal mengimpor data anggota.")
+        return
+      }
+      toast.success(
+        `Berhasil impor ${res.imported} anggota${res.skipped ? ` (${res.skipped} duplikat dilewati)` : ""}!`
+      )
+      setImportRows([])
+      setIsImportModalOpen(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (user?.role === "member") {
     return (
       <div className="flex items-center justify-center h-full p-10 text-slate-500">
@@ -94,8 +220,8 @@ export default function AnggotaPage() {
           <div className="flex items-center gap-3 text-xs text-emerald-900">
             <KeyRound size={18} className="text-emerald-600 shrink-0" />
             <div>
-              Akun portal untuk <strong>{createdPinBanner.nama}</strong> ({createdPinBanner.email}) berhasil dibuat!
-              PIN Sementara (wajib diganti saat login pertama):{" "}
+              Akun portal untuk <strong>{createdPinBanner.nama}</strong> ({createdPinBanner.email})
+              aktif! PIN Sementara (wajib ganti saat login pertama):{" "}
               <code className="px-2 py-0.5 bg-white border border-emerald-300 rounded font-black text-emerald-700">
                 {createdPinBanner.pin}
               </code>
@@ -114,23 +240,33 @@ export default function AnggotaPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">Database Anggota</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Kelola data karyawan yang terdaftar sebagai anggota koperasi pada properti ini.
+            Total {members.filter((m) => m.status === "Aktif").length} anggota aktif •{" "}
+            {members.length} total terdaftar.
           </p>
         </div>
-        <button
-          onClick={() => setIsAddMode(true)}
-          className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-md text-sm font-medium shadow-sm transition-colors flex items-center gap-1.5"
-        >
-          <Plus size={16} /> Tambah Anggota
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              setImportRows([])
+              setIsImportModalOpen(true)
+            }}
+            className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-md text-xs font-semibold shadow-xs flex items-center gap-1.5"
+          >
+            <FileSpreadsheet size={15} className="text-emerald-600" /> Import Excel
+          </button>
+          <button
+            onClick={() => setIsAddMode(true)}
+            className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-md text-xs font-semibold shadow-sm flex items-center gap-1.5"
+          >
+            <Plus size={15} /> Tambah Anggota
+          </button>
+        </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden flex flex-col flex-1">
         <div className="p-3 border-b border-slate-100 flex flex-col sm:flex-row justify-between gap-3 bg-slate-50/50 shrink-0">
           <div className="relative w-full sm:max-w-xs group">
-            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
-              <Search className="h-3.5 w-3.5 text-slate-400 group-focus-within:text-emerald-500" />
-            </div>
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="Cari NIK / Username atau Nama..."
@@ -187,7 +323,11 @@ export default function AnggotaPage() {
                   <td className="px-4 py-2.5 font-medium text-slate-600 text-xs">{anggota.nik}</td>
                   <td className="px-4 py-2.5 font-semibold text-slate-900 text-xs">
                     <div>{anggota.nama}</div>
-                    {anggota.email && <div className="text-[10px] text-slate-400">{anggota.email}</div>}
+                    {anggota.email ? (
+                      <div className="text-[10px] text-emerald-600 font-medium">{anggota.email}</div>
+                    ) : (
+                      <div className="text-[10px] text-slate-400">Belum punya login portal</div>
+                    )}
                   </td>
                   <td className="px-4 py-2.5">
                     <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
@@ -228,6 +368,7 @@ export default function AnggotaPage() {
         </div>
       </div>
 
+      {/* Detail & Add Drawer */}
       {(selectedUser || isAddMode) && (
         <>
           <div
@@ -257,7 +398,7 @@ export default function AnggotaPage() {
               {isAddMode ? (
                 <form onSubmit={handleAddMember} className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
+                    <label className="text-[11px] font-semibold text-slate-700 uppercase">
                       NIK / Username *
                     </label>
                     <input
@@ -275,7 +416,7 @@ export default function AnggotaPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
+                    <label className="text-[11px] font-semibold text-slate-700 uppercase">
                       Nama Lengkap *
                     </label>
                     <input
@@ -288,7 +429,7 @@ export default function AnggotaPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
+                    <label className="text-[11px] font-semibold text-slate-700 uppercase">
                       Email Portal (Opsional)
                     </label>
                     <input
@@ -301,7 +442,7 @@ export default function AnggotaPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
+                      <label className="text-[11px] font-semibold text-slate-700 uppercase">
                         Departemen
                       </label>
                       <select
@@ -317,7 +458,7 @@ export default function AnggotaPage() {
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
+                      <label className="text-[11px] font-semibold text-slate-700 uppercase">
                         Peran Portal
                       </label>
                       <select
@@ -346,14 +487,65 @@ export default function AnggotaPage() {
                   </div>
                 </form>
               ) : selectedUser ? (
-                <div className="space-y-6">
-                  <div className="flex items-center gap-3">
-                    <div className="h-12 w-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 text-lg font-bold border border-slate-200">
-                      {selectedUser.nama.charAt(0)}
+                <div className="space-y-5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div className="h-12 w-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 text-lg font-bold border border-slate-200">
+                        {selectedUser.nama.charAt(0)}
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">{selectedUser.nama}</h3>
+                        <p className="text-[11px] text-slate-500 font-medium">{selectedUser.nik}</p>
+                        <span
+                          className={cn(
+                            "inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded",
+                            selectedUser.status === "Aktif"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          )}
+                        >
+                          {selectedUser.status} • {selectedUser.app_role || "MEMBER"}
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">{selectedUser.nama}</h3>
-                      <p className="text-[11px] text-slate-500 font-medium">{selectedUser.nik}</p>
+
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => {
+                          setEditProfileForm({
+                            nama: selectedUser.nama,
+                            departemen: selectedUser.departemen,
+                            status: selectedUser.status,
+                            app_role: selectedUser.app_role === "ADMIN" ? "ADMIN" : "MEMBER",
+                          })
+                          setIsEditProfileMode(true)
+                        }}
+                        className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        title="Edit Profil & Status"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const ok = await confirmDialog({
+                            title: "Hapus / Arsipkan Anggota?",
+                            description: `Anggota "${selectedUser.nama}" akan diarsipkan dari daftar aktif.`,
+                            confirmLabel: "Ya, Hapus",
+                            variant: "danger",
+                          })
+                          if (!ok) return
+                          const res = await deleteMember(selectedUser.id)
+                          if (!res.success) toast.error(res.error || "Gagal menghapus anggota.")
+                          else {
+                            toast.success("Anggota berhasil diarsipkan.")
+                            setSelectedUser(null)
+                          }
+                        }}
+                        className="p-1.5 rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50"
+                        title="Hapus Anggota"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
                   </div>
 
@@ -376,6 +568,34 @@ export default function AnggotaPage() {
                           year: "numeric",
                         })}
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Akses Portal Login */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">
+                        Akses Login Portal
+                      </span>
+                      <button
+                        onClick={() => {
+                          setPortalEmail(selectedUser.email || "")
+                          setIsPortalModalOpen(true)
+                        }}
+                        className="text-[11px] font-bold text-emerald-700 hover:underline flex items-center gap-1"
+                      >
+                        <KeyRound size={12} />
+                        {selectedUser.email ? "Reset PIN" : "Aktifkan Login"}
+                      </button>
+                    </div>
+                    <div className="text-xs text-slate-700">
+                      {selectedUser.email ? (
+                        <span>
+                          Email: <strong>{selectedUser.email}</strong>
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">Belum memiliki akun login portal.</span>
+                      )}
                     </div>
                   </div>
 
@@ -445,6 +665,192 @@ export default function AnggotaPage() {
             </div>
           </div>
 
+          {/* Edit Profil & Status Modal */}
+          {isEditProfileMode && selectedUser && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+              <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                  <h2 className="text-sm font-bold text-slate-900">Edit Profil Anggota</h2>
+                  <button onClick={() => setIsEditProfileMode(false)} className="text-slate-400 p-1">
+                    <X size={14} />
+                  </button>
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    const res = await updateMemberProfile(selectedUser.id, editProfileForm)
+                    if (!res.success) {
+                      toast.error(res.error || "Gagal menyimpan profil.")
+                      return
+                    }
+                    setSelectedUser({
+                      ...selectedUser,
+                      nama: editProfileForm.nama,
+                      departemen: editProfileForm.departemen,
+                      status: editProfileForm.status,
+                      app_role: editProfileForm.app_role,
+                    })
+                    setIsEditProfileMode(false)
+                    toast.success("Profil anggota berhasil diperbarui!")
+                  }}
+                >
+                  <div className="p-5 space-y-3.5 text-xs">
+                    <div className="space-y-1">
+                      <label className="font-semibold text-slate-700 uppercase">Nama Lengkap</label>
+                      <input
+                        type="text"
+                        required
+                        value={editProfileForm.nama}
+                        onChange={(e) =>
+                          setEditProfileForm({ ...editProfileForm, nama: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-semibold text-slate-700 uppercase">Departemen</label>
+                      <select
+                        value={editProfileForm.departemen}
+                        onChange={(e) =>
+                          setEditProfileForm({ ...editProfileForm, departemen: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm bg-white"
+                      >
+                        {departments.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="font-semibold text-slate-700 uppercase">Status</label>
+                        <select
+                          value={editProfileForm.status}
+                          onChange={(e) =>
+                            setEditProfileForm({
+                              ...editProfileForm,
+                              status: e.target.value as "Aktif" | "Inaktif",
+                            })
+                          }
+                          className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm bg-white"
+                        >
+                          <option value="Aktif">Aktif</option>
+                          <option value="Inaktif">Inaktif</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-semibold text-slate-700 uppercase">Peran</label>
+                        <select
+                          value={editProfileForm.app_role}
+                          onChange={(e) =>
+                            setEditProfileForm({
+                              ...editProfileForm,
+                              app_role: e.target.value as "MEMBER" | "ADMIN",
+                            })
+                          }
+                          className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm bg-white"
+                        >
+                          <option value="MEMBER">Anggota</option>
+                          <option value="ADMIN">Admin</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-4 border-t bg-slate-50 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditProfileMode(false)}
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-600"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      Simpan
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* Aktivasi / Reset PIN Portal Modal */}
+          {isPortalModalOpen && selectedUser && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+              <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-emerald-50/50">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {selectedUser.email ? "Reset PIN Portal" : "Aktifkan Login Portal"}
+                    </h2>
+                    <p className="text-[10px] text-slate-500">{selectedUser.nama}</p>
+                  </div>
+                  <button onClick={() => setIsPortalModalOpen(false)} className="text-slate-400 p-1">
+                    <X size={14} />
+                  </button>
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    const res = await provisionMemberAuth(selectedUser.id, portalEmail)
+                    if (!res.success) {
+                      toast.error(res.error || "Gagal memproses akses portal.")
+                      return
+                    }
+                    setSelectedUser({ ...selectedUser, email: res.email })
+                    if (res.tempPin && res.email) {
+                      setCreatedPinBanner({
+                        nama: selectedUser.nama,
+                        email: res.email,
+                        pin: res.tempPin,
+                      })
+                    }
+                    setIsPortalModalOpen(false)
+                    toast.success("Akses login & PIN sementara siap diberikan ke anggota!")
+                  }}
+                >
+                  <div className="p-5 space-y-3">
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Sistem akan membuatkan PIN sementara 8 digit. Anggota wajib mengganti password saat login pertama kali.
+                    </p>
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-semibold text-slate-700 uppercase">
+                        Email Login Anggota
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={portalEmail}
+                        onChange={(e) => setPortalEmail(e.target.value)}
+                        placeholder="karyawan@hotel.com"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="p-4 border-t bg-slate-50 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsPortalModalOpen(false)}
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-600"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      Buat / Reset PIN
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
           {isEditSaldoMode && selectedUser && (
             <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
               <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm overflow-hidden">
@@ -470,7 +876,7 @@ export default function AnggotaPage() {
                       saldoForm.shu
                     )
                     if (!res.success) {
-                      alert(res.error || "Gagal menyimpan saldo.")
+                      toast.error(res.error || "Gagal menyimpan saldo.")
                       return
                     }
                     setSelectedUser({
@@ -480,6 +886,7 @@ export default function AnggotaPage() {
                       saldo_shu: saldoForm.shu,
                     })
                     setIsEditSaldoMode(false)
+                    toast.success("Saldo anggota berhasil diperbarui.")
                   }}
                 >
                   <div className="p-5 space-y-4">
@@ -563,7 +970,7 @@ export default function AnggotaPage() {
                       shuForm.dicairkan
                     )
                     if (!res.success) {
-                      alert(res.error || "Gagal membagikan SHU.")
+                      toast.error(res.error || "Gagal membagikan SHU.")
                       return
                     }
                     const sisa = shuForm.totalHak - shuForm.dicairkan
@@ -572,7 +979,7 @@ export default function AnggotaPage() {
                       saldo_shu: (selectedUser.saldo_shu || 0) + sisa,
                     })
                     setIsBagiShuMode(false)
-                    alert("SHU berhasil dibagikan!")
+                    toast.success("SHU berhasil dibagikan!")
                   }}
                 >
                   <div className="p-5 space-y-4">
@@ -634,6 +1041,91 @@ export default function AnggotaPage() {
             </div>
           )}
         </>
+      )}
+
+      {/* Bulk Import Excel Modal */}
+      {isImportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet size={16} className="text-emerald-600" />
+                <h2 className="text-sm font-bold text-slate-900">Import Massal Anggota dari Excel</h2>
+              </div>
+              <button onClick={() => setIsImportModalOpen(false)} className="text-slate-400 p-1">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <span className="text-slate-600">Belum punya format Excel-nya?</span>
+                <button
+                  type="button"
+                  onClick={handleDownloadTemplate}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-emerald-700 hover:bg-emerald-50"
+                >
+                  <Download size={13} /> Unduh Template
+                </button>
+              </div>
+
+              <label className="flex flex-col items-center justify-center h-28 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer">
+                <Upload size={20} className="text-slate-400 mb-1.5" />
+                <span className="font-semibold text-slate-700">
+                  Pilih file Excel (.xlsx / .csv)
+                </span>
+                <span className="text-[10px] text-slate-400 mt-0.5">
+                  Kolom wajib: NIK, NAMA (opsional: DEPARTEMEN, STATUS, SALDO_POKOK, SALDO_WAJIB, SALDO_SHU)
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleExcelUpload}
+                  className="hidden"
+                />
+              </label>
+
+              {importRows.length > 0 && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-3 py-2 bg-emerald-50 text-emerald-800 font-bold">
+                    Siap diimpor: {importRows.length} baris anggota
+                  </div>
+                  <div className="max-h-40 overflow-auto divide-y divide-slate-100">
+                    {importRows.slice(0, 8).map((r, i) => (
+                      <div key={i} className="px-3 py-1.5 flex justify-between">
+                        <span>
+                          <strong>{r.nama}</strong> ({r.nik})
+                        </span>
+                        <span className="text-slate-500">{r.departemen}</span>
+                      </div>
+                    ))}
+                    {importRows.length > 8 && (
+                      <div className="px-3 py-1.5 text-slate-400 text-center">
+                        +{importRows.length - 8} baris lainnya...
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="p-4 border-t bg-slate-50 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsImportModalOpen(false)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={importRows.length === 0 || saving}
+                onClick={handleExecuteImport}
+                className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300"
+              >
+                {saving ? "Mengimpor..." : `Import ${importRows.length} Anggota`}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

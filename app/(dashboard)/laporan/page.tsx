@@ -6,15 +6,17 @@ import { Card, CardContent } from "@/components/ui/card"
 import {
   FileSpreadsheet,
   FileText,
-  CheckCircle2,
   ArrowDownToLine,
   ArrowUpFromLine,
   Wallet,
   PieChart,
+  ShieldAlert,
 } from "lucide-react"
 import * as XLSX from "xlsx"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
+import { toast } from "sonner"
+import { useAuthStore } from "@/store/authStore"
 import { useMemberStore } from "@/store/memberStore"
 import { useLoanStore } from "@/store/loanStore"
 import { useSettingsStore } from "@/store/settingsStore"
@@ -36,8 +38,7 @@ const BULAN_NAMES = [
 ]
 
 export default function LaporanPage() {
-  const [showToast, setShowToast] = useState(false)
-  const [toastMsg, setToastMsg] = useState({ title: "", desc: "" })
+  const { user } = useAuthStore()
   const [isExportingPDF, setIsExportingPDF] = useState(false)
   const [isMassShuMode, setIsMassShuMode] = useState(false)
   const [massShuForm, setMassShuForm] = useState({ dicairkan: 0 })
@@ -155,6 +156,8 @@ export default function LaporanPage() {
 
   const jasaPengurus = totalLabaTahunan * 0.05
   const shuBersih = totalLabaTahunan * 0.95
+  const activeMembersCount = members.filter((m) => m.status === "Aktif").length
+  const shuPerActiveMember = activeMembersCount > 0 ? shuBersih / activeMembersCount : 0
 
   // 4. Arus Kas Historis
   const pemasukanIuranWajib = selectedTransactions
@@ -245,7 +248,7 @@ export default function LaporanPage() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ws1Data), "Daftar Peminjam")
 
     const ws2Data = members.map((m, i) => {
-      const estimasiSHU = members.length > 0 ? shuBersih / members.length : 0
+      const estimasiSHU = m.status === "Aktif" ? shuPerActiveMember : 0
       return {
         NO: i + 1,
         NAMA: m.nama,
@@ -269,9 +272,7 @@ export default function LaporanPage() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ws3Data), "Rugi Laba")
 
     XLSX.writeFile(wb, `Laporan_${companyName.replace(/\s+/g, "_")}.xlsx`)
-    setToastMsg({ title: "Excel Berhasil Diunduh!", desc: "File laporan koperasi siap digunakan HRD." })
-    setShowToast(true)
-    setTimeout(() => setShowToast(false), 3000)
+    toast.success("Excel berhasil diunduh! File laporan koperasi siap digunakan HRD.")
   }
 
   const handleExportPDF = () => {
@@ -338,7 +339,7 @@ export default function LaporanPage() {
           head: [["NO", "NAMA", "DEPT", "SIMPANAN WAJIB", "SHU LAMA", "EST. SHU", "TOTAL SHU", "TOTAL ASET"]],
           body: [
             ...members.map((m, i) => {
-              const est = members.length > 0 ? shuBersih / members.length : 0
+              const est = m.status === "Aktif" ? shuPerActiveMember : 0
               const tab = m.saldo_pokok + m.saldo_wajib
               return [
                 i + 1,
@@ -391,13 +392,25 @@ export default function LaporanPage() {
       }
 
       setIsExportingPDF(false)
-      setToastMsg({ title: "PDF Berhasil Dicetak!", desc: "File laporan resmi telah siap." })
-      setShowToast(true)
-      setTimeout(() => setShowToast(false), 3000)
+      toast.success("PDF berhasil dicetak! File laporan resmi telah siap.")
     }
 
     img.onload = () => generatePDF(true)
     img.onerror = () => generatePDF(false)
+  }
+
+  if (user?.role === "member") {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[50vh] p-8 text-center space-y-3">
+        <div className="h-12 w-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+          <ShieldAlert size={24} />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900">Akses Terbatas</h2>
+        <p className="text-xs text-slate-500 max-w-md">
+          Halaman Pusat Laporan &amp; Akuntansi hanya dapat diakses oleh Pengelola / Admin Koperasi atau HRD.
+        </p>
+      </div>
+    )
   }
 
   return (
@@ -556,7 +569,9 @@ export default function LaporanPage() {
                     <button
                       onClick={() => {
                         const defaultCair =
-                          members.length > 0 ? Math.floor(shuBersih / members.length / 50000) * 50000 : 0
+                          activeMembersCount > 0
+                            ? Math.floor(shuPerActiveMember / 50000) * 50000
+                            : 0
                         setMassShuForm({ dicairkan: defaultCair })
                         setIsMassShuMode(true)
                       }}
@@ -583,7 +598,7 @@ export default function LaporanPage() {
                   </thead>
                   <tbody>
                     {members.map((m, i) => {
-                      const est = members.length > 0 ? shuBersih / members.length : 0
+                      const est = m.status === "Aktif" ? shuPerActiveMember : 0
                       const tab = m.saldo_pokok + m.saldo_wajib
                       return (
                         <tr key={m.id} className="border-b border-slate-100">
@@ -728,23 +743,13 @@ export default function LaporanPage() {
         </CardContent>
       </Card>
 
-      {showToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3">
-          <CheckCircle2 className="text-emerald-400" size={20} />
-          <div>
-            <p className="font-semibold text-sm">{toastMsg.title}</p>
-            <p className="text-xs text-slate-400">{toastMsg.desc}</p>
-          </div>
-        </div>
-      )}
-
       {isMassShuMode && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-emerald-50/50">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Pembagian SHU Masal</h2>
-                <p className="text-[10px] text-slate-500">Untuk {members.length} anggota</p>
+                <p className="text-[10px] text-slate-500">Untuk {activeMembersCount} anggota aktif</p>
               </div>
               <button onClick={() => setIsMassShuMode(false)} className="text-slate-400 p-1">
                 ✕
@@ -753,27 +758,23 @@ export default function LaporanPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
-                const activeCount = members.filter((m) => m.status === "Aktif").length
-                const res = await distributeMassShu(massShuForm.dicairkan * activeCount)
+                if (activeMembersCount === 0) {
+                  toast.error("Tidak ada anggota berstatus Aktif untuk menerima SHU.")
+                  return
+                }
+                const res = await distributeMassShu(massShuForm.dicairkan * activeMembersCount)
                 if (!res.success) {
-                  alert(res.error || "Gagal membagikan SHU massal.")
+                  toast.error(res.error || "Gagal membagikan SHU massal.")
                   return
                 }
                 setIsMassShuMode(false)
-                setToastMsg({
-                  title: "SHU Berhasil Dibagikan!",
-                  desc: `SHU diproses untuk ${activeCount} anggota aktif.`,
-                })
-                setShowToast(true)
-                setTimeout(() => setShowToast(false), 3000)
+                toast.success(`SHU berhasil dibagikan untuk ${activeMembersCount} anggota aktif!`)
               }}
             >
               <div className="p-5 space-y-4 text-xs">
                 <div className="flex justify-between border-b pb-2">
-                  <span>Hak SHU Per Anggota:</span>
-                  <span className="font-bold">
-                    {formatRupiah(members.length > 0 ? shuBersih / members.length : 0)}
-                  </span>
+                  <span>Hak SHU Per Anggota Aktif:</span>
+                  <span className="font-bold">{formatRupiah(shuPerActiveMember)}</span>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-semibold uppercase">
@@ -783,7 +784,7 @@ export default function LaporanPage() {
                     type="number"
                     required
                     min={0}
-                    max={members.length > 0 ? shuBersih / members.length : 0}
+                    max={shuPerActiveMember}
                     value={massShuForm.dicairkan || ""}
                     onChange={(e) => setMassShuForm({ dicairkan: Number(e.target.value) })}
                     className="w-full px-3 py-2 border border-rose-200 bg-rose-50 rounded-md text-sm"

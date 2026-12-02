@@ -1,10 +1,14 @@
 import { create } from "zustand"
 import {
+  bulkImportMembersAction,
   createMemberAction,
+  deleteMemberAction,
   distributeMassShuAction,
   distributeMemberShuAction,
   getWorkspaceDataAction,
   processAllSimpananWajibAction,
+  provisionMemberAuthAction,
+  updateMemberProfileAction,
   updateMemberSaldoAction,
 } from "@/actions/koperasi"
 import { useSettingsStore } from "./settingsStore"
@@ -36,6 +40,31 @@ interface MemberState {
     email?: string
     app_role?: "MEMBER" | "ADMIN"
   }) => Promise<{ success: boolean; error?: string; tempPin?: string | null }>
+  updateMemberProfile: (
+    id: string,
+    input: {
+      nama: string
+      departemen: string
+      status: "Aktif" | "Inaktif"
+      app_role?: "MEMBER" | "ADMIN"
+    }
+  ) => Promise<{ success: boolean; error?: string }>
+  provisionMemberAuth: (
+    id: string,
+    email: string
+  ) => Promise<{ success: boolean; error?: string; tempPin?: string; email?: string }>
+  deleteMember: (id: string) => Promise<{ success: boolean; error?: string }>
+  bulkImportMembers: (
+    rows: Array<{
+      nik: string
+      nama: string
+      departemen?: string
+      status?: "Aktif" | "Inaktif"
+      saldo_pokok?: number
+      saldo_wajib?: number
+      saldo_shu?: number
+    }>
+  ) => Promise<{ success: boolean; error?: string; imported?: number; skipped?: number }>
   setSaldoAwal: (
     id: string,
     pokok: number,
@@ -64,9 +93,27 @@ export const useMemberStore = create<MemberState>((set, get) => ({
   },
   addMember: async (newMember) => {
     const res = await createMemberAction(newMember)
-    if (res.success) {
-      await get().refreshWorkspace()
-    }
+    if (res.success) await get().refreshWorkspace()
+    return res
+  },
+  updateMemberProfile: async (id, input) => {
+    const res = await updateMemberProfileAction(id, input)
+    if (res.success) await get().refreshWorkspace()
+    return res
+  },
+  provisionMemberAuth: async (id, email) => {
+    const res = await provisionMemberAuthAction(id, email)
+    if (res.success) await get().refreshWorkspace()
+    return res
+  },
+  deleteMember: async (id) => {
+    const res = await deleteMemberAction(id)
+    if (res.success) await get().refreshWorkspace()
+    return res
+  },
+  bulkImportMembers: async (rows) => {
+    const res = await bulkImportMembersAction(rows)
+    if (res.success) await get().refreshWorkspace()
     return res
   },
   setSaldoAwal: async (id, pokok, wajib, shu) => {
@@ -82,23 +129,17 @@ export const useMemberStore = create<MemberState>((set, get) => ({
   },
   distributeMemberShu: async (id, totalHak, dicairkan) => {
     const res = await distributeMemberShuAction(id, totalHak, dicairkan)
-    if (res.success) {
-      await get().refreshWorkspace()
-    }
+    if (res.success) await get().refreshWorkspace()
     return res
   },
   distributeMassShu: async (dicairkan) => {
     const res = await distributeMassShuAction(dicairkan)
-    if (res.success) {
-      await get().refreshWorkspace()
-    }
+    if (res.success) await get().refreshWorkspace()
     return res
   },
   processAllSimpananWajib: async () => {
     const res = await processAllSimpananWajibAction()
-    if (res.success) {
-      await get().refreshWorkspace()
-    }
+    if (res.success) await get().refreshWorkspace()
     return res
   },
 }))

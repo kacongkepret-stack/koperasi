@@ -1074,3 +1074,312 @@ export async function deleteTransactionAction(txId: string) {
     return { success: false, error: err instanceof Error ? err.message : 'Gagal menghapus transaksi.' }
   }
 }
+
+export async function updateMemberProfileAction(
+  memberId: string,
+  input: {
+    nama: string
+    departemen: string
+    status: 'Aktif' | 'Inaktif'
+    app_role?: 'MEMBER' | 'ADMIN'
+  }
+) {
+  try {
+    const { ctx, property } = await requirePropertyAccess(['ADMIN', 'GM', 'OWNER', 'SUPER_ADMIN'])
+    await verifyTenantSubscription()
+
+    const member = await prisma.member.findFirst({
+      where: { id: memberId, property_id: property.id, deletedAt: null },
+    })
+    if (!member) throw new Error('Anggota tidak ditemukan di properti ini.')
+
+    if (member.status === 'Inaktif' && input.status === 'Aktif') {
+      await verifyMemberLimit(property.tenant_id, 1)
+    }
+
+    const nextRole = input.app_role === 'ADMIN' ? 'ADMIN' : 'MEMBER'
+
+    await prisma.$transaction(async (tx) => {
+      await tx.member.update({
+        where: { id: member.id },
+        data: {
+          nama: input.nama.trim(),
+          departemen: input.departemen.trim() || 'Umum',
+          status: input.status,
+          app_role: nextRole,
+        },
+      })
+      if (member.user_id) {
+        await tx.user.update({
+          where: { id: member.user_id },
+          data: { name: input.nama.trim(), app_role: nextRole },
+        })
+      }
+    })
+
+    if (member.auth_id && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      await supabaseAdmin.auth.admin
+        .updateUserById(member.auth_id, {
+          app_metadata: { koperasi_role: nextRole, tenant_id: property.tenant_id },
+        })
+        .catch(() => {})
+    }
+
+    await writeAuditLog(prisma, {
+      tenantId: property.tenant_id,
+      propertyId: property.id,
+      actorId: ctx.user!.id,
+      action: 'UPDATE_MEMBER_PROFILE',
+      entity: 'Member',
+      entityId: member.id,
+      beforeState: { nama: member.nama, departemen: member.departemen, status: member.status },
+      afterState: { nama: input.nama.trim(), departemen: input.departemen, status: input.status },
+    })
+
+    revalidatePath('/', 'layout')
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Gagal memperbarui anggota.' }
+  }
+}
+
+export async function provisionMemberAuthAction(memberId: string, email: string) {
+  try {
+    const { ctx, property } = await requirePropertyAccess(['ADMIN', 'GM', 'OWNER', 'SUPER_ADMIN'])
+    await verifyTenantSubscription()
+
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error('SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di server.')
+    }
+
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Masukkan alamat email yang valid.')
+    }
+
+    const member = await prisma.member.findFirst({
+      where: { id: memberId, property_id: property.id, deletedAt: null },
+    })
+    if (!member) throw new Error('Anggota tidak ditemukan.')
+
+    const tempPin = generateTemporaryPin()
+    let authId = member.auth_id
+
+    if (authId) {
+      const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(authId, {
+        email: cleanEmail,
+        password: tempPin,
+        email_confirm: true,
+        user_metadata: { full_name: member.nama, needs_password_reset: true },
+        app_metadata: { koperasi_role: member.app_role, tenant_id: property.tenant_id },
+      })
+      if (updErr) throw new Error(updErr.message)
+
+      await prisma.member.update({
+        where: { id: member.id },
+        data: { email: cleanEmail, is_first_login: true },
+      })
+    } else {
+      const existingUser = await prisma.user.findUnique({ where: { email: cleanEmail } })
+      if (existingUser) {
+        throw new Error(`Email "${cleanEmail}" sudah terdaftar di sistem.`)
+      }
+
+      const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
+        email: cleanEmail,
+        password: tempPin,
+        email_confirm: true,
+        user_metadata: { full_name: member.nama, needs_password_reset: true },
+        app_metadata: { koperasi_role: member.app_role, tenant_id: property.tenant_id },
+      })
+      if (authErr || !authData.user) {
+        throw new Error(authErr?.message || 'Gagal membuat akun login anggota.')
+      }
+
+      authId = authData.user.id
+      try {
+        await prisma.$transaction(async (tx) => {
+          const u = await tx.user.create({
+            data: {
+              tenant_id: property.tenant_id,
+              auth_id: authId!,
+              email: cleanEmail,
+              name: member.nama,
+              app_role: member.app_role,
+            },
+          })
+          await tx.member.update({
+            where: { id: member.id },
+            data: {
+              email: cleanEmail,
+              user_id: u.id,
+              auth_id: authId!,
+              is_first_login: true,
+            },
+          })
+        })
+      } catch (dbErr) {
+        await supabaseAdmin.auth.admin.deleteUser(authId).catch(() => {})
+        throw dbErr
+      }
+    }
+
+    await writeAuditLog(prisma, {
+      tenantId: property.tenant_id,
+      propertyId: property.id,
+      actorId: ctx.user!.id,
+      action: 'PROVISION_MEMBER_PORTAL',
+      entity: 'Member',
+      entityId: member.id,
+      afterState: { email: cleanEmail },
+    })
+
+    revalidatePath('/', 'layout')
+    return { success: true, tempPin, email: cleanEmail }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Gagal membuat akses login.' }
+  }
+}
+
+export async function deleteMemberAction(memberId: string) {
+  try {
+    const { ctx, property } = await requirePropertyAccess(['ADMIN', 'GM', 'OWNER', 'SUPER_ADMIN'])
+    await verifyTenantSubscription()
+
+    const member = await prisma.member.findFirst({
+      where: { id: memberId, property_id: property.id, deletedAt: null },
+      include: { loans: { where: { status: 'Approved' }, select: { id: true } } },
+    })
+    if (!member) throw new Error('Anggota tidak ditemukan.')
+    if (member.loans.length > 0) {
+      throw new Error('Tidak dapat menghapus anggota yang masih memiliki pinjaman aktif (Approved). Lunasi atau ubah status menjadi Inaktif.')
+    }
+
+    await prisma.member.update({
+      where: { id: member.id },
+      data: { deletedAt: new Date(), status: 'Inaktif' },
+    })
+
+    await writeAuditLog(prisma, {
+      tenantId: property.tenant_id,
+      propertyId: property.id,
+      actorId: ctx.user!.id,
+      action: 'ARCHIVE_MEMBER',
+      entity: 'Member',
+      entityId: member.id,
+      beforeState: { nik: member.nik, nama: member.nama },
+    })
+
+    revalidatePath('/', 'layout')
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Gagal menghapus anggota.' }
+  }
+}
+
+export async function bulkImportMembersAction(
+  rows: Array<{
+    nik: string
+    nama: string
+    departemen?: string
+    status?: 'Aktif' | 'Inaktif'
+    saldo_pokok?: number
+    saldo_wajib?: number
+    saldo_shu?: number
+  }>
+) {
+  try {
+    const { ctx, property } = await requirePropertyAccess(['ADMIN', 'GM', 'OWNER', 'SUPER_ADMIN'])
+    await verifyTenantSubscription()
+
+    const cleaned = rows
+      .map((r) => ({
+        nik: String(r.nik || '').trim().toLowerCase().replace(/\s+/g, ''),
+        nama: String(r.nama || '').trim(),
+        departemen: String(r.departemen || 'Umum').trim() || 'Umum',
+        status: (r.status === 'Inaktif' ? 'Inaktif' : 'Aktif') as 'Aktif' | 'Inaktif',
+        saldo_pokok: Math.max(0, Number(r.saldo_pokok || 0)),
+        saldo_wajib: Math.max(0, Number(r.saldo_wajib || 0)),
+        saldo_shu: Math.max(0, Number(r.saldo_shu || 0)),
+      }))
+      .filter((r) => r.nik && r.nama)
+
+    if (cleaned.length === 0) {
+      throw new Error('Tidak ada baris data valid (NIK & Nama wajib diisi).')
+    }
+
+    const existingNiks = new Set(
+      (
+        await prisma.member.findMany({
+          where: { property_id: property.id, deletedAt: null },
+          select: { nik: true },
+        })
+      ).map((m) => m.nik.toLowerCase())
+    )
+
+    const toInsert = cleaned.filter((r) => !existingNiks.has(r.nik))
+    if (toInsert.length === 0) {
+      throw new Error('Semua NIK pada file sudah terdaftar di properti ini.')
+    }
+
+    const activeIncoming = toInsert.filter((r) => r.status === 'Aktif').length
+    if (activeIncoming > 0) {
+      await verifyMemberLimit(property.tenant_id, activeIncoming)
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.member.createMany({
+        data: toInsert.map((r) => ({
+          property_id: property.id,
+          nik: r.nik,
+          nama: r.nama,
+          departemen: r.departemen,
+          status: r.status,
+          app_role: 'MEMBER',
+          saldo_pokok: r.saldo_pokok,
+          saldo_wajib: r.saldo_wajib,
+          saldo_shu: r.saldo_shu,
+        })),
+        skipDuplicates: true,
+      })
+    })
+
+    await writeAuditLog(prisma, {
+      tenantId: property.tenant_id,
+      propertyId: property.id,
+      actorId: ctx.user!.id,
+      action: 'BULK_IMPORT_MEMBERS',
+      entity: 'Member',
+      entityId: property.id,
+      afterState: { imported: toInsert.length, skipped: cleaned.length - toInsert.length },
+    })
+
+    revalidatePath('/', 'layout')
+    return { success: true, imported: toInsert.length, skipped: cleaned.length - toInsert.length }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Gagal mengimpor data anggota.' }
+  }
+}
+
+export async function getAuditLogsAction() {
+  const { role, ctx, property } = await requirePropertyAccess(['ADMIN', 'GM', 'OWNER', 'SUPER_ADMIN'])
+  const logs = await prisma.auditLog.findMany({
+    where:
+      role === 'SUPER_ADMIN' || role === 'OWNER'
+        ? { tenant_id: ctx.tenantId! }
+        : { property_id: property.id },
+    orderBy: { created_at: 'desc' },
+    take: 100,
+  })
+
+  return logs.map((l) => ({
+    id: l.id,
+    action: l.action,
+    entity: l.entity,
+    entity_id: l.entity_id,
+    actor_id: l.actor_id,
+    after_state: l.after_state,
+    before_state: l.before_state,
+    created_at: l.created_at.toISOString(),
+  }))
+}

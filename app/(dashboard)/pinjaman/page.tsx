@@ -1,20 +1,24 @@
 "use client"
 
 import { useState } from "react"
+import { toast } from "sonner"
 import { useLoanStore, type Loan } from "@/store/loanStore"
 import { useAuthStore } from "@/store/authStore"
 import { useMemberStore } from "@/store/memberStore"
 import { formatRupiah, cn } from "@/lib/utils"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Plus, X, Search, FileText, Trash2 } from "lucide-react"
+import { Plus, X, Search, FileText, Trash2, Info } from "lucide-react"
 import { useSettingsStore } from "@/store/settingsStore"
+import { useConfirm } from "@/components/providers/ConfirmDialogProvider"
 import jsPDF from "jspdf"
 
 export default function PinjamanPage() {
+  const confirmDialog = useConfirm()
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isMigrationMode, setIsMigrationMode] = useState(false)
   const [migratedCicilanKe, setMigratedCicilanKe] = useState(1)
   const [isZeroInterest, setIsZeroInterest] = useState(false)
+  const [detailLoan, setDetailLoan] = useState<Loan | null>(null)
 
   const [konpensasiDialog, setKonpensasiDialog] = useState<{
     isOpen: boolean
@@ -45,7 +49,7 @@ export default function PinjamanPage() {
 
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedMemberId, setSelectedMemberId] = useState("")
-  const [activeTab, setActiveTab] = useState<"active" | "pending">("active")
+  const [activeTab, setActiveTab] = useState<"active" | "pending" | "history">("active")
 
   const handleSubmitLoan = async () => {
     let loanName = user?.nama || "Member"
@@ -54,7 +58,7 @@ export default function PinjamanPage() {
     if (user?.role === "admin") {
       const selected = members.find((m) => m.id === selectedMemberId)
       if (!selected) {
-        alert("Pilih anggota terlebih dahulu!")
+        toast.error("Pilih anggota terlebih dahulu!")
         return
       }
       loanName = selected.nama
@@ -65,7 +69,7 @@ export default function PinjamanPage() {
     }
 
     if (!memberId) {
-      alert("Profil anggota Anda tidak ditemukan pada properti ini.")
+      toast.error("Profil anggota Anda tidak ditemukan pada properti ini.")
       return
     }
 
@@ -75,10 +79,13 @@ export default function PinjamanPage() {
       : await addLoan(memberId, loanName, amount, bungaRate)
 
     if (!res.success) {
-      alert(res.error || "Gagal mengajukan pinjaman.")
+      toast.error(res.error || "Gagal mengajukan pinjaman.")
       return
     }
 
+    toast.success(
+      isMigrationMode ? "Pinjaman berjalan berhasil dimigrasikan!" : "Pengajuan pinjaman dikirim!"
+    )
     setIsModalOpen(false)
     setIsMigrationMode(false)
     setIsZeroInterest(false)
@@ -103,6 +110,7 @@ export default function PinjamanPage() {
     if (user?.role === "admin") {
       if (activeTab === "pending" && l.status !== "Pending") return false
       if (activeTab === "active" && l.status !== "Approved") return false
+      if (activeTab === "history" && l.status !== "Lunas" && l.status !== "Rejected") return false
     }
 
     return true
@@ -114,7 +122,8 @@ export default function PinjamanPage() {
       setKonpensasiDialog({ isOpen: true, newLoan: loan, oldLoan })
     } else {
       const res = await updateLoanStatus(loan.id, "Approved")
-      if (!res.success) alert(res.error || "Gagal menyetujui pinjaman.")
+      if (!res.success) toast.error(res.error || "Gagal menyetujui pinjaman.")
+      else toast.success(`Pinjaman ${loan.nama} disetujui!`)
     }
   }
 
@@ -134,11 +143,12 @@ export default function PinjamanPage() {
 
     const res = await approveWithKonpensasi(newLoan.id, oldLoan.id)
     if (!res.success) {
-      alert(res.error || "Gagal memproses konpensasi.")
+      toast.error(res.error || "Gagal memproses konpensasi.")
       return
     }
 
     printBuktiPencairan(newLoan, oldLoan, pelunasanAmount, pencairanBersih)
+    toast.success(`Konpensasi pinjaman ${newLoan.nama} berhasil diproses!`)
     setKonpensasiDialog(null)
   }
 
@@ -156,11 +166,12 @@ export default function PinjamanPage() {
 
     const res = await payoffEarly(loan.id)
     if (!res.success) {
-      alert(res.error || "Gagal memproses pelunasan.")
+      toast.error(res.error || "Gagal memproses pelunasan.")
       return
     }
 
     printBuktiPelunasanTunai(loan, sisaPokok, totalSisaBunga, totalBayar)
+    toast.success(`Pinjaman ${loan.nama} berhasil dilunasi!`)
     setPelunasanDialog(null)
   }
 
@@ -267,7 +278,7 @@ export default function PinjamanPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">Pinjaman Karyawan</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Kelola dan ajukan pinjaman dengan persetujuan cepat.
+            Kelola pengajuan, persetujuan konpensasi, pelunasan tunai, dan riwayat pinjaman lunas.
           </p>
         </div>
         <button
@@ -280,22 +291,22 @@ export default function PinjamanPage() {
 
       <Card className="shadow-sm border-slate-200/60 overflow-hidden flex flex-col h-[calc(100vh-12rem)]">
         {user?.role === "admin" && (
-          <div className="bg-slate-50/50 border-b border-slate-100 flex gap-4 px-4 pt-3">
+          <div className="bg-slate-50/50 border-b border-slate-100 flex gap-5 px-4 pt-3 overflow-x-auto">
             <button
               onClick={() => setActiveTab("active")}
               className={cn(
-                "pb-2 text-xs font-semibold border-b-2 transition-colors",
+                "pb-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap",
                 activeTab === "active"
                   ? "border-emerald-600 text-emerald-700"
                   : "border-transparent text-slate-500 hover:text-slate-700"
               )}
             >
-              Pinjaman Aktif
+              Pinjaman Aktif ({loans.filter((l) => l.status === "Approved").length})
             </button>
             <button
               onClick={() => setActiveTab("pending")}
               className={cn(
-                "pb-2 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5",
+                "pb-2 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap",
                 activeTab === "pending"
                   ? "border-amber-500 text-amber-700"
                   : "border-transparent text-slate-500 hover:text-slate-700"
@@ -308,12 +319,28 @@ export default function PinjamanPage() {
                 </span>
               )}
             </button>
+            <button
+              onClick={() => setActiveTab("history")}
+              className={cn(
+                "pb-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap",
+                activeTab === "history"
+                  ? "border-slate-900 text-slate-900"
+                  : "border-transparent text-slate-500 hover:text-slate-700"
+              )}
+            >
+              Riwayat Lunas / Ditolak (
+              {loans.filter((l) => l.status === "Lunas" || l.status === "Rejected").length})
+            </button>
           </div>
         )}
 
         <CardHeader className="border-b border-slate-100/50 bg-white py-3 flex flex-row items-center justify-between">
           <CardTitle className="text-sm font-semibold">
-            {activeTab === "pending" ? "Daftar Pinjaman Pending" : "Daftar Pinjaman"}
+            {activeTab === "pending"
+              ? "Daftar Pinjaman Pending"
+              : activeTab === "history"
+              ? "Riwayat Pinjaman Lunas & Ditolak"
+              : "Daftar Pinjaman Aktif"}
           </CardTitle>
           {user?.role === "admin" && (
             <div className="relative w-full max-w-[200px]">
@@ -369,6 +396,8 @@ export default function PinjamanPage() {
                           ? "bg-amber-50 text-amber-600 border-amber-100"
                           : loan.status === "Rejected"
                           ? "bg-rose-50 text-rose-600 border-rose-100"
+                          : loan.status === "Lunas"
+                          ? "bg-slate-100 text-slate-700 border-slate-200"
                           : "bg-emerald-50 text-emerald-600 border-emerald-100"
                       )}
                     >
@@ -387,7 +416,8 @@ export default function PinjamanPage() {
                         <button
                           onClick={async () => {
                             const res = await updateLoanStatus(loan.id, "Rejected")
-                            if (!res.success) alert(res.error || "Gagal menolak.")
+                            if (!res.success) toast.error(res.error || "Gagal menolak.")
+                            else toast.success("Pengajuan pinjaman ditolak.")
                           }}
                           className="bg-rose-100 hover:bg-rose-200 text-rose-700 font-medium text-[10px] px-2 py-1 rounded"
                         >
@@ -403,13 +433,25 @@ export default function PinjamanPage() {
                         Lunas Tunai
                       </button>
                     )}
+                    <button
+                      onClick={() => setDetailLoan(loan)}
+                      className="text-slate-600 hover:text-slate-900 font-medium text-[11px] bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded flex items-center gap-1"
+                    >
+                      <Info size={12} /> Detail
+                    </button>
                     {user?.role === "admin" && (
                       <button
                         onClick={async () => {
-                          if (confirm("Apakah Anda yakin ingin menghapus pinjaman ini selamanya?")) {
-                            const res = await deleteLoan(loan.id)
-                            if (!res.success) alert(res.error || "Gagal menghapus.")
-                          }
+                          const ok = await confirmDialog({
+                            title: "Hapus Pinjaman Permanen?",
+                            description: `Data pinjaman ${loan.nama} sebesar ${formatRupiah(loan.nominal)} akan dihapus permanen beserta transaksi pencairannya.`,
+                            confirmLabel: "Hapus Pinjaman",
+                            variant: "danger",
+                          })
+                          if (!ok) return
+                          const res = await deleteLoan(loan.id)
+                          if (!res.success) toast.error(res.error || "Gagal menghapus.")
+                          else toast.success("Pinjaman berhasil dihapus.")
                         }}
                         className="text-rose-600 hover:text-rose-800 font-medium text-[11px] bg-rose-50 hover:bg-rose-100 px-2 py-1 rounded border border-rose-100 flex items-center gap-1"
                       >
@@ -430,6 +472,71 @@ export default function PinjamanPage() {
           </table>
         </CardContent>
       </Card>
+
+      {/* Detail Pinjaman Modal */}
+      {detailLoan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Rincian Angsuran Pinjaman</h2>
+                <p className="text-[10px] text-slate-500">
+                  {detailLoan.nama} • ID {detailLoan.id.slice(0, 8)}
+                </p>
+              </div>
+              <button onClick={() => setDetailLoan(null)} className="text-slate-400 p-1">
+                <X size={14} />
+              </button>
+            </div>
+            <div className="p-5 space-y-2.5 text-xs">
+              {(() => {
+                const rate = getEffectiveRate(detailLoan)
+                const pokokBln = detailLoan.nominal / detailLoan.tenor
+                const bungaBln = detailLoan.nominal * (rate / 100)
+                const sisaBln = Math.max(0, detailLoan.tenor - detailLoan.cicilan_ke)
+                return (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Plafon Pinjaman</span>
+                      <span className="font-bold">{formatRupiah(detailLoan.nominal)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Bunga Berlaku</span>
+                      <span className="font-bold">{rate}% / bulan</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Pokok / Bulan</span>
+                      <span className="font-semibold">{formatRupiah(pokokBln)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Bunga / Bulan</span>
+                      <span className="font-semibold">{formatRupiah(bungaBln)}</span>
+                    </div>
+                    <div className="flex justify-between pt-2 border-t border-slate-100">
+                      <span className="font-bold text-slate-700">Total Cicilan / Bulan</span>
+                      <span className="font-black text-emerald-700">
+                        {formatRupiah(pokokBln + bungaBln)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Progress Cicilan</span>
+                      <span className="font-semibold">
+                        Ke-{detailLoan.cicilan_ke} dari {detailLoan.tenor} bulan
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Sisa Pokok Hutang</span>
+                      <span className="font-bold text-rose-600">
+                        {formatRupiah(pokokBln * sisaBln)}
+                      </span>
+                    </div>
+                  </>
+                )
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/20 backdrop-blur-sm">
@@ -602,23 +709,36 @@ export default function PinjamanPage() {
                   (konpensasiDialog.oldLoan.nominal / konpensasiDialog.oldLoan.tenor +
                     konpensasiDialog.oldLoan.nominal * (oldRate / 100)) *
                   sisaBulan
+                const pencairanBersih = konpensasiDialog.newLoan.nominal - totalLama
                 return (
-                  <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 space-y-2">
-                    <div className="flex justify-between">
-                      <span>Pinjaman Baru:</span>
-                      <span className="font-semibold">
-                        {formatRupiah(konpensasiDialog.newLoan.nominal)}
-                      </span>
+                  <>
+                    <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 space-y-2">
+                      <div className="flex justify-between">
+                        <span>Pinjaman Baru:</span>
+                        <span className="font-semibold">
+                          {formatRupiah(konpensasiDialog.newLoan.nominal)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-rose-600">
+                        <span>Pelunasan Lama ({sisaBulan}x):</span>
+                        <span className="font-semibold">-{formatRupiah(totalLama)}</span>
+                      </div>
+                      <div
+                        className={cn(
+                          "flex justify-between font-bold pt-2 border-t border-slate-200",
+                          pencairanBersih < 0 ? "text-rose-600" : "text-emerald-700"
+                        )}
+                      >
+                        <span>Pencairan Bersih:</span>
+                        <span>{formatRupiah(pencairanBersih)}</span>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-rose-600">
-                      <span>Pelunasan Lama ({sisaBulan}x):</span>
-                      <span className="font-semibold">-{formatRupiah(totalLama)}</span>
-                    </div>
-                    <div className="flex justify-between font-bold text-emerald-700 pt-2 border-t border-slate-200">
-                      <span>Pencairan Bersih:</span>
-                      <span>{formatRupiah(konpensasiDialog.newLoan.nominal - totalLama)}</span>
-                    </div>
-                  </div>
+                    {pencairanBersih < 0 && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-medium">
+                        ⚠️ Perhatian: Nominal pinjaman baru lebih kecil dari sisa pelunasan pinjaman lama!
+                      </div>
+                    )}
+                  </>
                 )
               })()}
             </div>
@@ -633,7 +753,7 @@ export default function PinjamanPage() {
                 onClick={executeKonpensasi}
                 className="px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5"
               >
-                <FileText size={14} /> Setujui & Print Bukti
+                <FileText size={14} /> Setujui &amp; Print Bukti
               </button>
             </div>
           </div>
@@ -688,7 +808,7 @@ export default function PinjamanPage() {
                 onClick={executePelunasanTunai}
                 className="px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5"
               >
-                <FileText size={14} /> Lunas & Print Bukti
+                <FileText size={14} /> Lunas &amp; Print Bukti
               </button>
             </div>
           </div>

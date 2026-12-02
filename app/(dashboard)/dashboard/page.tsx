@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { toast } from "sonner"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatRupiah, cn } from "@/lib/utils"
 import {
@@ -27,6 +28,7 @@ import { useAuthStore } from "@/store/authStore"
 import { useSettingsStore } from "@/store/settingsStore"
 import { useLoanStore } from "@/store/loanStore"
 import { useMemberStore } from "@/store/memberStore"
+import { useTransactionStore } from "@/store/transactionStore"
 import { createClient } from "@/lib/supabase/client"
 import { PasswordInput } from "@/components/ui/password-input"
 
@@ -49,6 +51,7 @@ export default function DashboardPage() {
   const { user } = useAuthStore()
   const { loans } = useLoanStore()
   const { members } = useMemberStore()
+  const { transactions } = useTransactionStore()
   const { companyName, historicalLaba, modalPerusahaan } = useSettingsStore()
 
   if (user?.role === "member") {
@@ -71,23 +74,43 @@ export default function DashboardPage() {
   }, 0)
   const totalAset = simpananTerkumpul + (modalPerusahaan || 0) + shuBersih
 
-  const totalAnggota = members.filter((m) => m.status === "Aktif").length
+  const activeMembers = members.filter((m) => m.status === "Aktif")
+  const totalAnggota = activeMembers.length
   const recentLoansList = [...loans]
     .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
     .slice(0, 5)
 
-  const chartData = BULAN_NAMES.slice(0, 6).map((bulan, idx) => ({
-    name: bulan.slice(0, 3),
-    masuk: (historicalLaba?.[`${currentYear}-${bulan}`] || 0) + simpananTerkumpul * ((idx + 1) * 0.08),
-    keluar: pinjamanAktif * ((idx + 1) * 0.06),
-  }))
+  // Real cashflow chart from actual Transaction ledger + historicalLaba fallback for pre-system months
+  const chartData = BULAN_NAMES.map((bulan, idx) => {
+    const monthTxs = transactions.filter((t) => {
+      const d = new Date(t.created_at)
+      return d.getFullYear() === currentYear && d.getMonth() === idx
+    })
+
+    const isOutflow = (tipe: string) =>
+      tipe === "PENCAIRAN_PINJAMAN" || tipe === "PENCAIRAN_SHU" || tipe === "PENGELUARAN_OPERASIONAL"
+
+    const txMasuk = monthTxs
+      .filter((t) => !isOutflow(t.tipe))
+      .reduce((acc, t) => acc + t.nominal, 0)
+    const txKeluar = monthTxs
+      .filter((t) => isOutflow(t.tipe))
+      .reduce((acc, t) => acc + t.nominal, 0)
+
+    const histVal = historicalLaba?.[`${currentYear}-${bulan}`] || 0
+    return {
+      name: bulan.slice(0, 3),
+      masuk: txMasuk > 0 ? txMasuk : histVal,
+      keluar: txKeluar,
+    }
+  })
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <div>
         <h1 className="text-xl font-bold tracking-tight text-slate-900">Dashboard Overview</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Ringkasan performa finansial <strong>{companyName}</strong> bulan ini.
+          Ringkasan performa finansial <strong>{companyName}</strong> tahun {currentYear}.
         </p>
       </div>
 
@@ -128,11 +151,11 @@ export default function DashboardPage() {
             <div className="flex justify-between items-center">
               <CardTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
                 <Activity size={18} className="text-emerald-600" />
-                Tren Arus Kas (Semester 1)
+                Arus Kas &amp; Laba Riil ({currentYear})
               </CardTitle>
               <div className="flex gap-4 text-xs font-semibold">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>Pemasukan
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>Pemasukan / Laba
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-400"></span>Pengeluaran
@@ -208,10 +231,10 @@ export default function DashboardPage() {
 
             <div className="relative z-10 text-left bg-black/20 p-4 rounded-lg border border-white/5 backdrop-blur-sm space-y-1">
               <p className="text-slate-400 text-[10px] font-bold uppercase">
-                Proyeksi Aset Akhir Tahun
+                Total Laba Bunga ({currentYear})
               </p>
               <span className="block text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 to-teal-200 drop-shadow-sm tracking-tight">
-                {formatRupiah(totalAset * 1.35)}
+                {formatRupiah(totalLabaTahunan)}
               </span>
             </div>
           </div>
@@ -243,6 +266,8 @@ export default function DashboardPage() {
                         "px-2 py-0.5 rounded-md text-[10px] font-bold border",
                         loan.status === "Pending"
                           ? "bg-amber-50 text-amber-600 border-amber-100"
+                          : loan.status === "Lunas"
+                          ? "bg-slate-100 text-slate-600 border-slate-200"
                           : "bg-emerald-50 text-emerald-600 border-emerald-100"
                       )}
                     >
@@ -291,8 +316,10 @@ function MemberDashboard() {
   }, 0)
   const shuBersih = totalLabaTahunan * 0.95
 
+  const activeMembersCount = members.filter((m) => m.status === "Aktif").length
   const myTotalTabungan = myMemberData ? myMemberData.saldo_pokok + myMemberData.saldo_wajib : 0
-  const myEstimasiSHU = members.length > 0 ? shuBersih / members.length : 0
+  const myEstimasiSHU =
+    myMemberData?.status === "Aktif" && activeMembersCount > 0 ? shuBersih / activeMembersCount : 0
   const globalTotalAset = globalSimpananTerkumpul + (modalPerusahaan || 0) + shuBersih
 
   const handlePasswordChange = async (e: React.FormEvent) => {
@@ -302,9 +329,9 @@ function MemberDashboard() {
       const supabase = createClient()
       const { error } = await supabase.auth.updateUser({ password: newPassword })
       if (error) {
-        alert(error.message)
+        toast.error(error.message)
       } else {
-        alert("Password berhasil diperbarui!")
+        toast.success("Password berhasil diperbarui!")
         setIsPasswordModalOpen(false)
         setNewPassword("")
       }

@@ -10,6 +10,8 @@ import { useLoanStore } from "@/store/loanStore"
 import { useMemberStore } from "@/store/memberStore"
 import { createClient } from "@/lib/supabase/client"
 import { PasswordInput } from "@/components/ui/password-input"
+import { toast } from "sonner"
+import { useConfirm } from "@/components/providers/ConfirmDialogProvider"
 
 type TabType = "profil" | "departemen" | "pengeluaran" | "operasional" | "historis" | "keamanan"
 
@@ -30,6 +32,7 @@ const BULAN_LIST = [
 
 export default function PengaturanPage() {
   const { user } = useAuthStore()
+  const confirm = useConfirm()
   const { processAllInstallments, loans } = useLoanStore()
   const { processAllSimpananWajib, members } = useMemberStore()
   const {
@@ -125,9 +128,10 @@ export default function PengaturanPage() {
       max_tenor_months: tempMaxTenor,
     })
     if (!res.success) {
-      alert(res.error || "Gagal menyimpan perubahan.")
+      toast.error(res.error || "Gagal menyimpan perubahan.")
       return
     }
+    toast.success("Konfigurasi properti berhasil disimpan!")
     setIsSaved(true)
     setTimeout(() => setIsSaved(false), 2000)
   }
@@ -145,7 +149,7 @@ export default function PengaturanPage() {
   const handleGantiPassword = async (e: React.FormEvent) => {
     e.preventDefault()
     if (newPassword !== confirmPassword) {
-      alert("Password baru dan konfirmasi tidak cocok!")
+      toast.error("Password baru dan konfirmasi tidak cocok!")
       return
     }
     setIsPasswordLoading(true)
@@ -153,9 +157,9 @@ export default function PengaturanPage() {
       const supabase = createClient()
       const { error } = await supabase.auth.updateUser({ password: newPassword })
       if (error) {
-        alert(error.message)
+        toast.error(error.message)
       } else {
-        alert("SUKSES: Password berhasil diperbarui!")
+        toast.success("Password akun berhasil diperbarui!")
         setNewPassword("")
         setConfirmPassword("")
       }
@@ -376,8 +380,11 @@ export default function PengaturanPage() {
                     e.preventDefault()
                     if (newDept && !departments.includes(newDept)) {
                       const res = await addDepartment(newDept)
-                      if (!res.success) alert(res.error)
-                      else setNewDept("")
+                      if (!res.success) toast.error(res.error || "Gagal menambah departemen.")
+                      else {
+                        toast.success(`Departemen "${newDept}" ditambahkan.`)
+                        setNewDept("")
+                      }
                     }
                   }}
                   className="flex gap-2 mb-6"
@@ -433,8 +440,11 @@ export default function PengaturanPage() {
                       e.preventDefault()
                       if (expenseForm.keterangan && expenseForm.nominal > 0) {
                         const res = await addExpense(expenseForm)
-                        if (!res.success) alert(res.error)
-                        else setExpenseForm({ keterangan: "", nominal: 0 })
+                        if (!res.success) toast.error(res.error || "Gagal mencatat pengeluaran.")
+                        else {
+                          toast.success("Pengeluaran operasional berhasil dicatat.")
+                          setExpenseForm({ keterangan: "", nominal: 0 })
+                        }
                       }
                     }}
                     className="flex flex-col sm:flex-row gap-2"
@@ -516,19 +526,22 @@ export default function PengaturanPage() {
                     disabled={busyBatch || lastPostedSimpananMonth === currentMonth}
                     onClick={async () => {
                       const activeCount = members.filter((m) => m.status === "Aktif").length
-                      if (activeCount === 0) return alert("Tidak ada anggota aktif.")
-                      if (
-                        !confirm(
-                          `Proses simpanan wajib (${formatRupiah(simpananWajibBulanan)}) untuk ${activeCount} anggota aktif bulan ${currentMonth}?`
-                        )
-                      )
+                      if (activeCount === 0) {
+                        toast.warning("Tidak ada anggota aktif.")
                         return
+                      }
+                      const ok = await confirm({
+                        title: "Proses Simpanan Wajib Bulanan?",
+                        description: `Proses simpanan wajib (${formatRupiah(simpananWajibBulanan)}) untuk ${activeCount} anggota aktif bulan ${currentMonth}? Tindakan ini dicatat permanen di server.`,
+                        confirmLabel: "Ya, Proses Sekarang",
+                      })
+                      if (!ok) return
 
                       setBusyBatch(true)
                       try {
                         const res = await processAllSimpananWajib()
-                        if (!res.success) alert(res.error)
-                        else alert(`Berhasil memproses simpanan wajib untuk ${res.count} anggota!`)
+                        if (!res.success) toast.error(res.error || "Gagal memproses simpanan wajib.")
+                        else toast.success(`Berhasil memproses simpanan wajib untuk ${res.count} anggota!`)
                       } finally {
                         setBusyBatch(false)
                       }
@@ -555,19 +568,22 @@ export default function PengaturanPage() {
                     disabled={busyBatch || lastPostedCicilanMonth === currentMonth}
                     onClick={async () => {
                       const activeLoansCount = loans.filter((l) => l.status === "Approved").length
-                      if (activeLoansCount === 0) return alert("Tidak ada pinjaman aktif.")
-                      if (
-                        !confirm(
-                          `Proses cicilan pinjaman untuk ${activeLoansCount} pinjaman aktif bulan ${currentMonth}?`
-                        )
-                      )
+                      if (activeLoansCount === 0) {
+                        toast.warning("Tidak ada pinjaman aktif.")
                         return
+                      }
+                      const ok = await confirm({
+                        title: "Proses Cicilan Pinjaman Bulanan?",
+                        description: `Proses cicilan pinjaman untuk ${activeLoansCount} pinjaman aktif bulan ${currentMonth}? Tenor & bunga akan otomatis tercatat.`,
+                        confirmLabel: "Ya, Proses Cicilan",
+                      })
+                      if (!ok) return
 
                       setBusyBatch(true)
                       try {
                         const res = await processAllInstallments()
-                        if (!res.success) alert(res.error)
-                        else alert(`Berhasil memproses ${res.count} cicilan pinjaman!`)
+                        if (!res.success) toast.error(res.error || "Gagal memproses cicilan pinjaman.")
+                        else toast.success(`Berhasil memproses ${res.count} cicilan pinjaman!`)
                       } finally {
                         setBusyBatch(false)
                       }
