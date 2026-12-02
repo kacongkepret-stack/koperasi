@@ -55,12 +55,14 @@ async function requirePropertyAccess(allowedRoles: ReadonlyArray<string>) {
 // 1. HYDRATION / READ WORKSPACE
 // ==========================================
 
-export async function getWorkspaceDataAction() {
-  const [role, ctx, property] = await Promise.all([
-    getUserRole(),
-    getUserContext(),
-    getActiveProperty(),
-  ])
+export async function getWorkspaceDataAction(preloaded?: {
+  role: 'MEMBER' | 'ADMIN' | 'GM' | 'OWNER' | 'SUPER_ADMIN'
+  ctx: Awaited<ReturnType<typeof getUserContext>>
+  property: NonNullable<Awaited<ReturnType<typeof getActiveProperty>>>
+}) {
+  const [role, ctx, property] = preloaded
+    ? [preloaded.role, preloaded.ctx, preloaded.property]
+    : await Promise.all([getUserRole(), getUserContext(), getActiveProperty()])
 
   if (!ctx.user || !ctx.tenantId || !property) {
     return null

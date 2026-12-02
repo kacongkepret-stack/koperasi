@@ -7,6 +7,7 @@ import DashboardShell from "@/components/layout/DashboardShell"
 import WorkspaceHydrator from "@/components/layout/WorkspaceHydrator"
 
 export const dynamic = "force-dynamic"
+export const preferredRegion = "sin1"
 
 export default async function DashboardLayout({
   children,
@@ -72,7 +73,10 @@ export default async function DashboardLayout({
   const activeProperty = properties.find((p) => p.id === activePropertyId) || properties[0]
   const effectiveTenantId = activeProperty.tenant_id
 
-  const tenant = await prisma.tenant.findUnique({ where: { id: effectiveTenantId } })
+  const [tenant, workspaceData] = await Promise.all([
+    prisma.tenant.findUnique({ where: { id: effectiveTenantId } }),
+    getWorkspaceDataAction({ role: saasRole, ctx, property: activeProperty }),
+  ])
   let daysRemaining = 999
   let isExpired = false
   let plan = tenant?.subscription_plan || "PRO"
@@ -85,8 +89,6 @@ export default async function DashboardLayout({
     isExpired = daysRemaining < 0 || tenant.status !== "ACTIVE"
     plan = tenant.subscription_plan
   }
-
-  const workspaceData = await getWorkspaceDataAction()
 
   const userName =
     member?.nama || ctx.dbUser?.name || user.user_metadata?.full_name || user.email?.split("@")[0] || "User"
