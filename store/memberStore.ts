@@ -35,7 +35,7 @@ interface MemberState {
   hydrateMembers: (members: Anggota[]) => void
   refreshWorkspace: () => Promise<void>
   addMember: (member: {
-    nik: string
+    nik?: string
     nama: string
     departemen: string
     status: "Aktif" | "Inaktif"
@@ -76,7 +76,7 @@ interface MemberState {
   deleteMember: (id: string) => Promise<{ success: boolean; error?: string }>
   bulkImportMembers: (
     rows: Array<{
-      nik: string
+      nik?: string
       nama: string
       email?: string
       departemen?: string

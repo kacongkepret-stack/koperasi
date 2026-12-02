@@ -202,11 +202,11 @@ export default function AnggotaPage() {
           saldo_wajib: Number(row.SALDO_WAJIB || row.saldo_wajib || 0) || 0,
           saldo_shu: Number(row.SALDO_SHU || row.saldo_shu || 0) || 0,
         }))
-        .filter((r) => r.nik && r.nama)
+        .filter((r) => r.nama)
 
       setImportRows(parsed)
       if (parsed.length === 0) {
-        toast.error("Tidak ditemukan baris valid dengan kolom NIK dan NAMA.")
+        toast.error("Tidak ditemukan baris valid dengan kolom NAMA.")
       }
     } catch {
       toast.error("Gagal membaca file Excel.")
@@ -405,7 +405,9 @@ export default function AnggotaPage() {
                     setIsAddMode(false)
                   }}
                 >
-                  <td className="px-4 py-2.5 font-medium text-slate-600 text-xs">{anggota.nik}</td>
+                  <td className="px-4 py-2.5 font-medium text-slate-600 text-xs">
+                    {anggota.nik || <span className="text-slate-300">-</span>}
+                  </td>
                   <td className="px-4 py-2.5 font-semibold text-slate-900 text-xs">
                     <div className="flex items-center gap-1.5">
                       <span>{anggota.nama}</span>
@@ -498,11 +500,10 @@ export default function AnggotaPage() {
                 <form onSubmit={handleAddMember} className="space-y-4">
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-semibold text-slate-700 uppercase">
-                      NIK *
+                      NIK (Opsional)
                     </label>
                     <input
                       type="text"
-                      required
                       value={formData.nik}
                       onChange={(e) =>
                         setFormData({
@@ -511,7 +512,7 @@ export default function AnggotaPage() {
                         })
                       }
                       className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
-                      placeholder="contoh: EMP-001"
+                      placeholder="Opsional, contoh: EMP-001"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -594,7 +595,9 @@ export default function AnggotaPage() {
                       </div>
                       <div>
                         <h3 className="text-sm font-bold text-slate-900">{selectedUser.nama}</h3>
-                        <p className="text-[11px] text-slate-500 font-medium">{selectedUser.nik}</p>
+                        <p className="text-[11px] text-slate-500 font-medium">
+                          {selectedUser.nik || "NIK belum diisi"}
+                        </p>
                         <span
                           className={cn(
                             "inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded",
@@ -808,10 +811,9 @@ export default function AnggotaPage() {
                 >
                   <div className="p-5 space-y-3.5 text-xs">
                     <div className="space-y-1">
-                      <label className="font-semibold text-slate-700 uppercase">NIK</label>
+                      <label className="font-semibold text-slate-700 uppercase">NIK (Opsional)</label>
                       <input
                         type="text"
-                        required
                         value={editProfileForm.nik}
                         onChange={(e) =>
                           setEditProfileForm({
@@ -819,6 +821,7 @@ export default function AnggotaPage() {
                             nik: e.target.value.toLowerCase().replace(/\s+/g, ""),
                           })
                         }
+                        placeholder="Kosongkan atau isi kode NIK"
                         className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm"
                       />
                     </div>
@@ -1001,7 +1004,8 @@ export default function AnggotaPage() {
                   <div>
                     <h2 className="text-sm font-bold text-slate-900">Set Saldo Awal</h2>
                     <p className="text-[10px] text-slate-500">
-                      {selectedUser.nama} ({selectedUser.nik})
+                      {selectedUser.nama}
+                      {selectedUser.nik ? ` (${selectedUser.nik})` : ""}
                     </p>
                   </div>
                   <button onClick={() => setIsEditSaldoMode(false)} className="text-slate-400 p-1">
@@ -1217,7 +1221,7 @@ export default function AnggotaPage() {
                   Pilih file Excel (.xlsx / .csv)
                 </span>
                 <span className="text-[10px] text-slate-400 mt-0.5 text-center">
-                  Kolom wajib: NIK, NAMA (opsional: EMAIL, DEPARTEMEN, STATUS, SALDO_POKOK, SALDO_WAJIB, SALDO_SHU)
+                  Kolom wajib: NAMA (opsional: NIK, EMAIL, DEPARTEMEN, STATUS, SALDO_POKOK, SALDO_WAJIB, SALDO_SHU)
                 </span>
                 <input
                   type="file"
@@ -1236,7 +1240,8 @@ export default function AnggotaPage() {
                     {importRows.slice(0, 8).map((r, i) => (
                       <div key={i} className="px-3 py-1.5 flex justify-between gap-2">
                         <span className="truncate">
-                          <strong>{r.nama}</strong> ({r.nik})
+                          <strong>{r.nama}</strong>
+                          {r.nik ? ` (${r.nik})` : ""}
                           {r.email ? ` • ${r.email}` : ""}
                         </span>
                         <span className="text-slate-500 shrink-0">{r.departemen}</span>

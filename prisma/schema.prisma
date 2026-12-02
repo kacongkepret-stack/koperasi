@@ -179,7 +179,7 @@ model Member {
   property_id     String
   user_id         String?      @unique
   auth_id         String?      @unique
-  nik             String
+  nik             String?
   email           String?
   nama            String
   departemen      String       @default("Umum")

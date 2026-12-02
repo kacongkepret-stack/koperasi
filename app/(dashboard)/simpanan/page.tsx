@@ -16,7 +16,9 @@ export default function SimpananPage() {
   const confirm = useConfirm()
 
   const isAdmin = user?.role === "admin"
-  const myData = members.find((m) => m.id === user?.memberId || m.nik === user?.nik)
+  const myData = members.find(
+    (m) => m.id === user?.memberId || (Boolean(user?.nik) && m.nik === user?.nik)
+  )
 
   const handleDeleteTransaction = async (tx: Transaction) => {
     const ok = await confirm({

@@ -299,7 +299,9 @@ function MemberDashboard() {
   const [newPassword, setNewPassword] = useState("")
   const [savingPwd, setSavingPwd] = useState(false)
 
-  const myMemberData = members.find((m) => m.id === user?.memberId || m.nik === user?.nik)
+  const myMemberData = members.find(
+    (m) => m.id === user?.memberId || (Boolean(user?.nik) && m.nik === user?.nik)
+  )
   const myLoan = loans.find(
     (l) => (l.member_id === myMemberData?.id || l.nama === user?.nama) && l.status === "Approved"
   )

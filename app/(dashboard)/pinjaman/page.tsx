@@ -64,7 +64,7 @@ export default function PinjamanPage() {
       loanName = selected.nama
       memberId = selected.id
     } else if (!memberId) {
-      const me = members.find((m) => m.nik === user?.nik)
+      const me = members.find((m) => m.id === user?.memberId || (Boolean(user?.nik) && m.nik === user?.nik))
       if (me) memberId = me.id
     }
 
@@ -94,7 +94,9 @@ export default function PinjamanPage() {
 
   const filteredLoans = loans.filter((l) => {
     if (user?.role === "member") {
-      const myMember = members.find((m) => m.id === user.memberId || m.nik === user.nik)
+      const myMember = members.find(
+        (m) => m.id === user.memberId || (Boolean(user.nik) && m.nik === user.nik)
+      )
       if (myMember && l.member_id !== myMember.id) return false
       if (!myMember && l.nama !== user.nama) return false
     }
@@ -566,7 +568,8 @@ export default function PinjamanPage() {
                       <option value="">-- Pilih Anggota --</option>
                       {members.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.nama} ({m.nik})
+                          {m.nama}
+                          {m.nik ? ` (${m.nik})` : m.email ? ` (${m.email})` : ""}
                         </option>
                       ))}
                     </select>

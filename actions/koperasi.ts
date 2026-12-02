@@ -94,7 +94,7 @@ export async function getWorkspaceDataAction(preloaded?: {
       id: ctx.user.id,
       email: ctx.user.email || '',
       nama: ctx.member?.nama || ctx.dbUser?.name || ctx.user.email?.split('@')[0] || 'User',
-      nik: ctx.member?.nik || ctx.user.email || 'ADMIN',
+      nik: ctx.member?.nik || ctx.member?.email || ctx.user.email || 'ADMIN',
       memberId: ctx.member?.id || null,
     },
     property: {
@@ -117,7 +117,7 @@ export async function getWorkspaceDataAction(preloaded?: {
     },
     members: members.map((m) => ({
       id: m.id,
-      nik: m.nik,
+      nik: m.nik || '',
       email: m.email || '',
       has_portal_access: Boolean(m.auth_id),
       nama: m.nama,
@@ -162,7 +162,7 @@ export async function getWorkspaceDataAction(preloaded?: {
 // ==========================================
 
 export async function createMemberAction(input: {
-  nik: string
+  nik?: string
   nama: string
   departemen: string
   status: 'Aktif' | 'Inaktif'
@@ -177,21 +177,23 @@ export async function createMemberAction(input: {
       await verifyMemberLimit(property.tenant_id, 1)
     }
 
-    const cleanNik = input.nik.trim().toLowerCase().replace(/\s+/g, '')
+    const cleanNik = input.nik?.trim().toLowerCase().replace(/\s+/g, '') || null
     const cleanName = input.nama.trim()
     const cleanEmail = input.email?.trim().toLowerCase() || null
     const assignedRole = input.app_role === 'ADMIN' ? 'ADMIN' : 'MEMBER'
 
-    if (!cleanNik || !cleanName) {
-      throw new Error('Username/NIK dan Nama lengkap wajib diisi.')
+    if (!cleanName) {
+      throw new Error('Nama lengkap wajib diisi.')
     }
 
-    const duplicate = await prisma.member.findFirst({
-      where: { property_id: property.id, nik: cleanNik, deletedAt: null },
-      select: { id: true },
-    })
-    if (duplicate) {
-      throw new Error(`Username/NIK "${cleanNik}" sudah digunakan di properti ini.`)
+    if (cleanNik) {
+      const duplicate = await prisma.member.findFirst({
+        where: { property_id: property.id, nik: cleanNik, deletedAt: null },
+        select: { id: true },
+      })
+      if (duplicate) {
+        throw new Error(`NIK "${cleanNik}" sudah digunakan di properti ini.`)
+      }
     }
 
     let createdAuthId: string | null = null
@@ -1101,10 +1103,11 @@ export async function updateMemberProfileAction(
     }
 
     const nextNik =
-      input.nik !== undefined ? input.nik.trim().toLowerCase().replace(/\s+/g, '') : member.nik
-    if (!nextNik) throw new Error('NIK anggota tidak boleh kosong.')
+      input.nik !== undefined
+        ? input.nik.trim().toLowerCase().replace(/\s+/g, '') || null
+        : member.nik
 
-    if (nextNik !== member.nik) {
+    if (nextNik && nextNik !== member.nik) {
       const nikDuplicate = await prisma.member.findFirst({
         where: { property_id: property.id, nik: nextNik, deletedAt: null, id: { not: member.id } },
         select: { id: true },
@@ -1341,7 +1344,7 @@ export async function deleteMemberAction(memberId: string) {
 
 export async function bulkImportMembersAction(
   rows: Array<{
-    nik: string
+    nik?: string
     nama: string
     email?: string
     departemen?: string
@@ -1357,7 +1360,7 @@ export async function bulkImportMembersAction(
 
     const cleaned = rows
       .map((r) => ({
-        nik: String(r.nik || '').trim().toLowerCase().replace(/\s+/g, ''),
+        nik: String(r.nik || '').trim().toLowerCase().replace(/\s+/g, '') || null,
         nama: String(r.nama || '').trim(),
         email: r.email && String(r.email).includes('@') ? String(r.email).trim().toLowerCase() : null,
         departemen: String(r.departemen || 'Umum').trim() || 'Umum',
@@ -1366,24 +1369,26 @@ export async function bulkImportMembersAction(
         saldo_wajib: Math.max(0, Number(r.saldo_wajib || 0)),
         saldo_shu: Math.max(0, Number(r.saldo_shu || 0)),
       }))
-      .filter((r) => r.nik && r.nama)
+      .filter((r) => r.nama)
 
     if (cleaned.length === 0) {
-      throw new Error('Tidak ada baris data valid (NIK & Nama wajib diisi).')
+      throw new Error('Tidak ada baris data valid (minimal NAMA wajib diisi).')
     }
 
-    const existingNiks = new Set(
-      (
-        await prisma.member.findMany({
-          where: { property_id: property.id, deletedAt: null },
-          select: { nik: true },
-        })
-      ).map((m) => m.nik.toLowerCase())
-    )
+    const existing = await prisma.member.findMany({
+      where: { property_id: property.id, deletedAt: null },
+      select: { nik: true, email: true, nama: true },
+    })
+    const existingNiks = new Set(existing.map((m) => m.nik?.toLowerCase()).filter(Boolean))
+    const existingEmails = new Set(existing.map((m) => m.email?.toLowerCase()).filter(Boolean))
 
-    const toInsert = cleaned.filter((r) => !existingNiks.has(r.nik))
+    const toInsert = cleaned.filter((r) => {
+      if (r.nik && existingNiks.has(r.nik)) return false
+      if (r.email && existingEmails.has(r.email)) return false
+      return true
+    })
     if (toInsert.length === 0) {
-      throw new Error('Semua NIK pada file sudah terdaftar di properti ini.')
+      throw new Error('Semua data anggota pada file sudah terdaftar di properti ini.')
     }
 
     const activeIncoming = toInsert.filter((r) => r.status === 'Aktif').length
@@ -1489,7 +1494,7 @@ export async function bulkProvisionMemberAuthAction(
 
           results.push({
             id: member.id,
-            nik: member.nik,
+            nik: member.nik || '',
             nama: member.nama,
             email: cleanEmail,
             tempPin,
@@ -1542,7 +1547,7 @@ export async function bulkProvisionMemberAuthAction(
 
           results.push({
             id: member.id,
-            nik: member.nik,
+            nik: member.nik || '',
             nama: member.nama,
             email: cleanEmail,
             tempPin,
