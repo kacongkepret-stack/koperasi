@@ -1,0 +1,276 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum TenantStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+  PAST_DUE
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  REFUNDED
+  CHARGED_BACK
+}
+
+enum AppRole {
+  MEMBER
+  ADMIN
+  GM
+  OWNER
+  SUPER_ADMIN
+}
+
+enum MemberStatus {
+  Aktif
+  Inaktif
+}
+
+enum LoanStatus {
+  Pending
+  Approved
+  Rejected
+  Lunas
+}
+
+enum TransactionType {
+  SIMPANAN_POKOK
+  SIMPANAN_WAJIB
+  CICILAN_PINJAMAN
+  PENCAIRAN_PINJAMAN
+  PELUNASAN_PINJAMAN
+  PENDAPATAN_BUNGA
+  PENCAIRAN_SHU
+  PENGELUARAN_OPERASIONAL
+}
+
+// ==========================================
+// MODULE 1: SUBSCRIPTION & BILLING ENGINE
+// ==========================================
+
+model Tenant {
+  id                   String       @id @default(uuid())
+  name                 String
+  status               TenantStatus @default(ACTIVE)
+  subscription_ends_at DateTime?
+  subscription_plan    String       @default("PRO")
+  custom_price         Decimal?     @db.Decimal(12, 2)
+  extra_member_quota   Int          @default(0)
+
+  properties Property[]
+  users      User[]
+  invoices   Invoice[]
+  auditLogs  AuditLog[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+model Invoice {
+  id             String        @id @default(uuid())
+  invoice_number String        @unique
+  tenant_id      String
+  amount         Decimal       @db.Decimal(12, 2)
+  status         InvoiceStatus @default(PENDING)
+  midtrans_url   String?
+  transaction_id String?       @db.VarChar(255)
+  items          Json?
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenant_id])
+  @@index([transaction_id])
+}
+
+// ==========================================
+// MODULE 2: IDENTITY & MULTI-PROPERTY LAYER
+// ==========================================
+
+model User {
+  id        String  @id @default(uuid())
+  tenant_id String
+  auth_id   String  @unique
+  email     String  @unique
+  name      String
+  app_role  AppRole @default(OWNER)
+
+  tenant         Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  member         Member?
+  propertyAccess PropertyAccess[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([tenant_id])
+}
+
+model Property {
+  id        String  @id @default(uuid())
+  tenant_id String
+  name      String
+  code      String?
+  address   String?
+  phone     String?
+  logo_url  String?
+  timezone  String  @default("Asia/Jakarta")
+
+  // Konfigurasi Keuangan & Koperasi per Properti
+  simpanan_wajib_bulanan     Decimal @default(100000) @db.Decimal(15, 2)
+  bunga_pinjaman             Decimal @default(1.0) @db.Decimal(5, 2)
+  saldo_awal_sistem          Decimal @default(0) @db.Decimal(15, 2)
+  modal_perusahaan           Decimal @default(0) @db.Decimal(15, 2)
+  max_loan_amount            Decimal @default(6000000) @db.Decimal(15, 2)
+  max_tenor_months           Int     @default(10)
+  departments                Json    @default("[\"Front Office\",\"Housekeeping\",\"HRD\",\"Engineering\",\"Finance\",\"F&B Service\",\"F&B Product\",\"GM\",\"Mice\",\"Security\",\"Sales\"]")
+  historical_laba            Json    @default("{}")
+  last_posted_simpanan_month String?
+  last_posted_cicilan_month  String?
+
+  tenant         Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  members        Member[]
+  loans          Loan[]
+  transactions   Transaction[]
+  expenses       Expense[]
+  propertyAccess PropertyAccess[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([tenant_id])
+}
+
+model PropertyAccess {
+  user_id     String
+  property_id String
+
+  user     User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, property_id])
+}
+
+// ==========================================
+// MODULE 3: KOPERASI CORE (ISOLATED PER PROPERTY)
+// ==========================================
+
+model Member {
+  id              String       @id @default(uuid())
+  property_id     String
+  user_id         String?      @unique
+  auth_id         String?      @unique
+  nik             String
+  email           String?
+  nama            String
+  departemen      String       @default("Umum")
+  status          MemberStatus @default(Aktif)
+  app_role        AppRole      @default(MEMBER)
+  is_first_login  Boolean      @default(false)
+  bergabung_sejak DateTime     @default(now())
+
+  saldo_pokok Decimal @default(0) @db.Decimal(15, 2)
+  saldo_wajib Decimal @default(0) @db.Decimal(15, 2)
+  saldo_shu   Decimal @default(0) @db.Decimal(15, 2)
+
+  property     Property      @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  user         User?         @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  loans        Loan[]
+  transactions Transaction[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([property_id, nik])
+  @@index([property_id])
+}
+
+model Loan {
+  id          String     @id @default(uuid())
+  property_id String
+  member_id   String
+  nominal     Decimal    @db.Decimal(15, 2)
+  status      LoanStatus @default(Pending)
+  tenor       Int        @default(10)
+  cicilan_ke  Int        @default(0)
+  bunga_rate  Decimal?   @db.Decimal(5, 2)
+
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  member   Member   @relation(fields: [member_id], references: [id], onDelete: Cascade)
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@index([property_id])
+  @@index([member_id])
+}
+
+model Transaction {
+  id          String          @id @default(uuid())
+  property_id String
+  member_id   String?
+  tipe        TransactionType
+  nominal     Decimal         @db.Decimal(15, 2)
+  keterangan  String
+
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  member   Member?  @relation(fields: [member_id], references: [id], onDelete: SetNull)
+
+  created_at DateTime @default(now())
+
+  @@index([property_id])
+  @@index([member_id])
+  @@index([created_at])
+}
+
+model Expense {
+  id          String   @id @default(uuid())
+  property_id String
+  keterangan  String
+  nominal     Decimal  @db.Decimal(15, 2)
+  tanggal     String
+
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+
+  created_at DateTime @default(now())
+
+  @@index([property_id])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  tenant_id    String
+  property_id  String?
+  actor_id     String
+  action       String
+  entity       String
+  entity_id    String
+  before_state Json?
+  after_state  Json?
+  created_at   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([property_id])
+}

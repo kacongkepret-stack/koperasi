@@ -1,50 +1,63 @@
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
 
 export type Role = "admin" | "member"
+export type SaaSRole = "MEMBER" | "ADMIN" | "GM" | "OWNER" | "SUPER_ADMIN"
 
 export interface User {
   id: string
   nik: string
+  email: string
   nama: string
   role: Role
-  departemen?: string
+  saasRole: SaaSRole
+  memberId?: string | null
 }
 
 interface AuthState {
   user: User | null
   isAuthenticated: boolean
   originalRole: Role | null
-  login: (nik: string, role: Role, nama: string) => void
-  logout: () => void
+  hydrateAuth: (payload: {
+    id: string
+    nik: string
+    email: string
+    nama: string
+    saasRole: SaaSRole
+    memberId?: string | null
+  }) => void
   toggleViewMode: () => void
+  clearAuth: () => void
 }
 
-export const useAuthStore = create<AuthState>()(
-  persist(
-    (set) => ({
-      user: null,
-      isAuthenticated: false,
-      originalRole: null,
-      login: (nik, role, nama) => set({ 
-        user: { id: Date.now().toString(), nik, role, nama }, 
-        isAuthenticated: true,
-        originalRole: role 
-      }),
-      logout: () => set({ user: null, isAuthenticated: false, originalRole: null }),
-      toggleViewMode: () => set((state) => {
-        if (!state.user || state.originalRole !== "admin") return state
-        
-        return {
-          user: {
-            ...state.user,
-            role: state.user.role === "admin" ? "member" : "admin"
-          }
-        }
-      })
+export const useAuthStore = create<AuthState>((set) => ({
+  user: null,
+  isAuthenticated: false,
+  originalRole: null,
+  hydrateAuth: (payload) => {
+    const uiRole: Role = payload.saasRole === "MEMBER" ? "member" : "admin"
+    set({
+      user: {
+        id: payload.id,
+        nik: payload.nik,
+        email: payload.email,
+        nama: payload.nama,
+        role: uiRole,
+        saasRole: payload.saasRole,
+        memberId: payload.memberId,
+      },
+      isAuthenticated: true,
+      originalRole: uiRole,
+    })
+  },
+  toggleViewMode: () =>
+    set((state) => {
+      if (!state.user || state.originalRole !== "admin") return state
+      return {
+        user: {
+          ...state.user,
+          role: state.user.role === "admin" ? "member" : "admin",
+        },
+      }
     }),
-    {
-      name: "auth-storage",
-    }
-  )
-)
+  clearAuth: () => set({ user: null, isAuthenticated: false, originalRole: null }),
+}))
