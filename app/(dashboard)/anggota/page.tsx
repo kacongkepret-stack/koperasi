@@ -31,6 +31,7 @@ export default function AnggotaPage() {
     addMember,
     updateMemberProfile,
     provisionMemberAuth,
+    bulkProvisionMemberAuth,
     deleteMember,
     bulkImportMembers,
     setSaldoAwal,
@@ -45,6 +46,21 @@ export default function AnggotaPage() {
   const [isAddMode, setIsAddMode] = useState(false)
   const [isEditProfileMode, setIsEditProfileMode] = useState(false)
   const [isPortalModalOpen, setIsPortalModalOpen] = useState(false)
+  const [isBulkAuthModalOpen, setIsBulkAuthModalOpen] = useState(false)
+  const [bulkAuthMode, setBulkAuthMode] = useState<"activate_only" | "activate_and_reset">(
+    "activate_only"
+  )
+  const [bulkAuthLoading, setBulkAuthLoading] = useState(false)
+  const [bulkAuthResults, setBulkAuthResults] = useState<
+    Array<{
+      id: string
+      nik: string
+      nama: string
+      email: string
+      tempPin: string
+      action: "created" | "reset"
+    }>
+  >([])
   const [isImportModalOpen, setIsImportModalOpen] = useState(false)
   const [isEditSaldoMode, setIsEditSaldoMode] = useState(false)
   const [isBagiShuMode, setIsBagiShuMode] = useState(false)
@@ -52,6 +68,8 @@ export default function AnggotaPage() {
   const [saldoForm, setSaldoForm] = useState({ pokok: 0, wajib: 0, shu: 0 })
   const [shuForm, setShuForm] = useState({ totalHak: 0, dicairkan: 0 })
   const [editProfileForm, setEditProfileForm] = useState({
+    nik: "",
+    email: "",
     nama: "",
     departemen: "",
     status: "Aktif" as "Aktif" | "Inaktif",
@@ -69,6 +87,7 @@ export default function AnggotaPage() {
     Array<{
       nik: string
       nama: string
+      email: string
       departemen: string
       status: "Aktif" | "Inaktif"
       saldo_pokok: number
@@ -91,10 +110,16 @@ export default function AnggotaPage() {
     ...Array.from(new Set([...departments, ...members.map((m) => m.departemen)])),
   ]
 
+  const unactivatedActiveCount = members.filter(
+    (m) => m.status === "Aktif" && !m.has_portal_access
+  ).length
+
   const filteredData = members.filter((anggota) => {
+    const q = searchTerm.toLowerCase()
     const matchesSearch =
-      anggota.nama.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      anggota.nik.toLowerCase().includes(searchTerm.toLowerCase())
+      anggota.nama.toLowerCase().includes(q) ||
+      anggota.nik.toLowerCase().includes(q) ||
+      (anggota.email || "").toLowerCase().includes(q)
     const matchesDept = selectedDept === "Semua" || anggota.departemen === selectedDept
     return matchesSearch && matchesDept
   })
@@ -140,9 +165,10 @@ export default function AnggotaPage() {
   const handleDownloadTemplate = () => {
     const templateRows = [
       {
-        NIK: "budi@hotel",
+        NIK: "EMP-001",
         NAMA: "Budi Santoso",
-        DEPARTEMEN: departments[0] || "Front Office",
+        EMAIL: "budi@perusahaan.com",
+        DEPARTEMEN: departments[0] || "Umum",
         STATUS: "Aktif",
         SALDO_POKOK: 0,
         SALDO_WAJIB: 1000000,
@@ -167,6 +193,7 @@ export default function AnggotaPage() {
         .map((row) => ({
           nik: String(row.NIK || row.nik || row.Username || "").trim(),
           nama: String(row.NAMA || row.nama || row.Nama || "").trim(),
+          email: String(row.EMAIL || row.email || row.Email || "").trim().toLowerCase(),
           departemen: String(row.DEPARTEMEN || row.departemen || row.Dept || "Umum").trim(),
           status: (String(row.STATUS || row.status || "Aktif").trim() === "Inaktif"
             ? "Inaktif"
@@ -184,6 +211,50 @@ export default function AnggotaPage() {
     } catch {
       toast.error("Gagal membaca file Excel.")
     }
+  }
+
+  const handleBulkActivateSubmit = async () => {
+    const targetIds = members
+      .filter((m) => m.status === "Aktif")
+      .filter((m) => (bulkAuthMode === "activate_only" ? !m.has_portal_access : true))
+      .map((m) => m.id)
+
+    if (targetIds.length === 0) {
+      toast.warning("Tidak ada anggota aktif yang memenuhi kriteria.")
+      return
+    }
+
+    setBulkAuthLoading(true)
+    try {
+      const res = await bulkProvisionMemberAuth(targetIds, bulkAuthMode)
+      if (!res.success) {
+        toast.error(res.error || "Gagal memproses aktivasi massal.")
+        return
+      }
+      setBulkAuthResults(res.results)
+      if (res.results.length > 0) {
+        toast.success(`${res.results.length} akun anggota berhasil diaktifkan / di-reset PIN-nya!`)
+      } else {
+        toast.warning("Tidak ada akun yang berhasil diproses. Periksa kelengkapan email anggota.")
+      }
+    } finally {
+      setBulkAuthLoading(false)
+    }
+  }
+
+  const handleDownloadPinsExcel = () => {
+    if (bulkAuthResults.length === 0) return
+    const rows = bulkAuthResults.map((r, i) => ({
+      NO: i + 1,
+      NIK: r.nik,
+      NAMA: r.nama,
+      EMAIL_LOGIN: r.email,
+      PIN_SEMENTARA: r.tempPin,
+      KETERANGAN: r.action === "created" ? "Akun Baru" : "Reset PIN",
+    }))
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Daftar PIN Portal")
+    XLSX.writeFile(wb, "Daftar_PIN_Portal_Anggota.xlsx")
   }
 
   const handleExecuteImport = async () => {
@@ -244,7 +315,21 @@ export default function AnggotaPage() {
             {members.length} total terdaftar.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              setBulkAuthResults([])
+              setBulkAuthMode(unactivatedActiveCount > 0 ? "activate_only" : "activate_and_reset")
+              setIsBulkAuthModalOpen(true)
+            }}
+            className="bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 px-3 py-2 rounded-md text-xs font-semibold shadow-xs flex items-center gap-1.5"
+          >
+            <KeyRound size={15} className="text-amber-600" />
+            <span>Bulk Activate / Reset</span>
+            <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold leading-none">
+              {unactivatedActiveCount}
+            </span>
+          </button>
           <button
             onClick={() => {
               setImportRows([])
@@ -269,7 +354,7 @@ export default function AnggotaPage() {
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari NIK / Username atau Nama..."
+              placeholder="Cari NIK, Email, atau Nama..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 bg-white"
@@ -299,8 +384,8 @@ export default function AnggotaPage() {
           <table className="w-full text-left">
             <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-semibold sticky top-0 z-10 shadow-sm">
               <tr>
-                <th className="px-4 py-3">NIK / Username</th>
-                <th className="px-4 py-3">Nama Anggota</th>
+                <th className="px-4 py-3">NIK</th>
+                <th className="px-4 py-3">Nama &amp; Email</th>
                 <th className="px-4 py-3">Departemen</th>
                 <th className="px-4 py-3">Total Simpanan</th>
                 <th className="px-4 py-3">Status</th>
@@ -322,11 +407,25 @@ export default function AnggotaPage() {
                 >
                   <td className="px-4 py-2.5 font-medium text-slate-600 text-xs">{anggota.nik}</td>
                   <td className="px-4 py-2.5 font-semibold text-slate-900 text-xs">
-                    <div>{anggota.nama}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span>{anggota.nama}</span>
+                      {anggota.has_portal_access && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold">
+                          Portal Aktif
+                        </span>
+                      )}
+                    </div>
                     {anggota.email ? (
-                      <div className="text-[10px] text-emerald-600 font-medium">{anggota.email}</div>
+                      <div className="text-[10px] text-slate-500 font-normal flex items-center gap-1.5 mt-0.5">
+                        <span>{anggota.email}</span>
+                        {!anggota.has_portal_access && (
+                          <span className="text-amber-600 font-semibold">• Belum aktivasi PIN</span>
+                        )}
+                      </div>
                     ) : (
-                      <div className="text-[10px] text-slate-400">Belum punya login portal</div>
+                      <div className="text-[10px] text-rose-500 font-medium mt-0.5">
+                        Email belum diisi
+                      </div>
                     )}
                   </td>
                   <td className="px-4 py-2.5">
@@ -399,7 +498,7 @@ export default function AnggotaPage() {
                 <form onSubmit={handleAddMember} className="space-y-4">
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-semibold text-slate-700 uppercase">
-                      NIK / Username *
+                      NIK *
                     </label>
                     <input
                       type="text"
@@ -412,7 +511,7 @@ export default function AnggotaPage() {
                         })
                       }
                       className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
-                      placeholder="contoh: nyoman.fo"
+                      placeholder="contoh: EMP-001"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -513,6 +612,8 @@ export default function AnggotaPage() {
                       <button
                         onClick={() => {
                           setEditProfileForm({
+                            nik: selectedUser.nik,
+                            email: selectedUser.email || "",
                             nama: selectedUser.nama,
                             departemen: selectedUser.departemen,
                             status: selectedUser.status,
@@ -585,17 +686,26 @@ export default function AnggotaPage() {
                         className="text-[11px] font-bold text-emerald-700 hover:underline flex items-center gap-1"
                       >
                         <KeyRound size={12} />
-                        {selectedUser.email ? "Reset PIN" : "Aktifkan Login"}
+                        {selectedUser.has_portal_access ? "Reset PIN" : "Aktifkan Login"}
                       </button>
                     </div>
-                    <div className="text-xs text-slate-700">
-                      {selectedUser.email ? (
-                        <span>
-                          Email: <strong>{selectedUser.email}</strong>
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">Belum memiliki akun login portal.</span>
-                      )}
+                    <div className="text-xs text-slate-700 space-y-1">
+                      <div>
+                        Email:{" "}
+                        {selectedUser.email ? (
+                          <strong>{selectedUser.email}</strong>
+                        ) : (
+                          <span className="text-rose-500">Belum diisi</span>
+                        )}
+                      </div>
+                      <div>
+                        Status Login:{" "}
+                        {selectedUser.has_portal_access ? (
+                          <span className="text-emerald-700 font-bold">Aktif</span>
+                        ) : (
+                          <span className="text-amber-600 font-semibold">Belum Aktivasi PIN</span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -685,6 +795,8 @@ export default function AnggotaPage() {
                     }
                     setSelectedUser({
                       ...selectedUser,
+                      nik: editProfileForm.nik,
+                      email: editProfileForm.email,
                       nama: editProfileForm.nama,
                       departemen: editProfileForm.departemen,
                       status: editProfileForm.status,
@@ -695,6 +807,33 @@ export default function AnggotaPage() {
                   }}
                 >
                   <div className="p-5 space-y-3.5 text-xs">
+                    <div className="space-y-1">
+                      <label className="font-semibold text-slate-700 uppercase">NIK</label>
+                      <input
+                        type="text"
+                        required
+                        value={editProfileForm.nik}
+                        onChange={(e) =>
+                          setEditProfileForm({
+                            ...editProfileForm,
+                            nik: e.target.value.toLowerCase().replace(/\s+/g, ""),
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-semibold text-slate-700 uppercase">Email Login</label>
+                      <input
+                        type="email"
+                        value={editProfileForm.email}
+                        onChange={(e) =>
+                          setEditProfileForm({ ...editProfileForm, email: e.target.value })
+                        }
+                        placeholder="nama@perusahaan.com"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-md text-sm"
+                      />
+                    </div>
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700 uppercase">Nama Lengkap</label>
                       <input
@@ -785,7 +924,7 @@ export default function AnggotaPage() {
                 <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-emerald-50/50">
                   <div>
                     <h2 className="text-sm font-bold text-slate-900">
-                      {selectedUser.email ? "Reset PIN Portal" : "Aktifkan Login Portal"}
+                      {selectedUser.has_portal_access ? "Reset PIN Portal" : "Aktifkan Login Portal"}
                     </h2>
                     <p className="text-[10px] text-slate-500">{selectedUser.nama}</p>
                   </div>
@@ -801,7 +940,11 @@ export default function AnggotaPage() {
                       toast.error(res.error || "Gagal memproses akses portal.")
                       return
                     }
-                    setSelectedUser({ ...selectedUser, email: res.email })
+                    setSelectedUser({
+                      ...selectedUser,
+                      email: res.email,
+                      has_portal_access: true,
+                    })
                     if (res.tempPin && res.email) {
                       setCreatedPinBanner({
                         nama: selectedUser.nama,
@@ -1073,8 +1216,8 @@ export default function AnggotaPage() {
                 <span className="font-semibold text-slate-700">
                   Pilih file Excel (.xlsx / .csv)
                 </span>
-                <span className="text-[10px] text-slate-400 mt-0.5">
-                  Kolom wajib: NIK, NAMA (opsional: DEPARTEMEN, STATUS, SALDO_POKOK, SALDO_WAJIB, SALDO_SHU)
+                <span className="text-[10px] text-slate-400 mt-0.5 text-center">
+                  Kolom wajib: NIK, NAMA (opsional: EMAIL, DEPARTEMEN, STATUS, SALDO_POKOK, SALDO_WAJIB, SALDO_SHU)
                 </span>
                 <input
                   type="file"
@@ -1091,11 +1234,12 @@ export default function AnggotaPage() {
                   </div>
                   <div className="max-h-40 overflow-auto divide-y divide-slate-100">
                     {importRows.slice(0, 8).map((r, i) => (
-                      <div key={i} className="px-3 py-1.5 flex justify-between">
-                        <span>
+                      <div key={i} className="px-3 py-1.5 flex justify-between gap-2">
+                        <span className="truncate">
                           <strong>{r.nama}</strong> ({r.nik})
+                          {r.email ? ` • ${r.email}` : ""}
                         </span>
-                        <span className="text-slate-500">{r.departemen}</span>
+                        <span className="text-slate-500 shrink-0">{r.departemen}</span>
                       </div>
                     ))}
                     {importRows.length > 8 && (
@@ -1122,6 +1266,135 @@ export default function AnggotaPage() {
                 className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300"
               >
                 {saving ? "Mengimpor..." : `Import ${importRows.length} Anggota`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Activate / Reset Portal Modal */}
+      {isBulkAuthModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-amber-50/70">
+              <div className="flex items-center gap-2">
+                <KeyRound size={16} className="text-amber-600" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Bulk Activate / Reset Login Portal Anggota
+                  </h2>
+                  <p className="text-[10px] text-slate-500">
+                    Buat akun login &amp; PIN sementara 8 digit sekaligus untuk anggota aktif yang memiliki email.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsBulkAuthModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setBulkAuthMode("activate_only")}
+                  className={cn(
+                    "p-3 rounded-xl border text-left transition-all",
+                    bulkAuthMode === "activate_only"
+                      ? "border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/20"
+                      : "border-slate-200 hover:bg-slate-50"
+                  )}
+                >
+                  <div className="font-bold text-slate-900">
+                    Aktivasi Anggota Baru ({unactivatedActiveCount})
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Hanya membuatkan login untuk anggota aktif yang belum memiliki akun portal.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkAuthMode("activate_and_reset")}
+                  className={cn(
+                    "p-3 rounded-xl border text-left transition-all",
+                    bulkAuthMode === "activate_and_reset"
+                      ? "border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/20"
+                      : "border-slate-200 hover:bg-slate-50"
+                  )}
+                >
+                  <div className="font-bold text-slate-900">
+                    Aktivasi &amp; Reset PIN Semua ({members.filter((m) => m.status === "Aktif").length})
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Mengaktifkan akun baru sekaligus mereset ulang PIN semua anggota aktif.
+                  </p>
+                </button>
+              </div>
+
+              {bulkAuthResults.length > 0 && (
+                <div className="border border-emerald-200 rounded-xl overflow-hidden">
+                  <div className="px-4 py-2.5 bg-emerald-50 flex items-center justify-between">
+                    <span className="font-bold text-emerald-900">
+                      Berhasil Diproses: {bulkAuthResults.length} akun siap digunakan
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDownloadPinsExcel}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+                    >
+                      <Download size={12} /> Unduh Daftar PIN (.xlsx)
+                    </button>
+                  </div>
+                  <div className="max-h-56 overflow-auto divide-y divide-slate-100">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-50 text-slate-500 font-bold uppercase sticky top-0">
+                        <tr>
+                          <th className="px-3 py-2">Nama</th>
+                          <th className="px-3 py-2">Email Login</th>
+                          <th className="px-3 py-2">PIN Sementara</th>
+                          <th className="px-3 py-2">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {bulkAuthResults.map((r) => (
+                          <tr key={r.id}>
+                            <td className="px-3 py-1.5 font-semibold text-slate-800">{r.nama}</td>
+                            <td className="px-3 py-1.5 text-slate-600">{r.email}</td>
+                            <td className="px-3 py-1.5 font-mono font-bold text-emerald-700">
+                              {r.tempPin}
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
+                                {r.action === "created" ? "Akun Baru" : "Reset PIN"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 border-t bg-slate-50 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsBulkAuthModalOpen(false)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                disabled={bulkAuthLoading}
+                onClick={handleBulkActivateSubmit}
+                className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300"
+              >
+                {bulkAuthLoading ? "Memproses ke Server..." : "Proses Aktivasi Sekarang"}
               </button>
             </div>
           </div>

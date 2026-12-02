@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import {
   bulkImportMembersAction,
+  bulkProvisionMemberAuthAction,
   createMemberAction,
   deleteMemberAction,
   distributeMassShuAction,
@@ -18,6 +19,7 @@ export type Anggota = {
   id: string
   nik: string
   email?: string
+  has_portal_access?: boolean
   nama: string
   departemen: string
   status: "Aktif" | "Inaktif"
@@ -43,6 +45,8 @@ interface MemberState {
   updateMemberProfile: (
     id: string,
     input: {
+      nik?: string
+      email?: string
       nama: string
       departemen: string
       status: "Aktif" | "Inaktif"
@@ -53,11 +57,28 @@ interface MemberState {
     id: string,
     email: string
   ) => Promise<{ success: boolean; error?: string; tempPin?: string; email?: string }>
+  bulkProvisionMemberAuth: (
+    memberIds: string[],
+    mode?: "activate_only" | "activate_and_reset"
+  ) => Promise<{
+    success: boolean
+    error?: string
+    results: Array<{
+      id: string
+      nik: string
+      nama: string
+      email: string
+      tempPin: string
+      action: "created" | "reset"
+    }>
+    skipped: Array<{ nama: string; reason: string }>
+  }>
   deleteMember: (id: string) => Promise<{ success: boolean; error?: string }>
   bulkImportMembers: (
     rows: Array<{
       nik: string
       nama: string
+      email?: string
       departemen?: string
       status?: "Aktif" | "Inaktif"
       saldo_pokok?: number
@@ -103,6 +124,11 @@ export const useMemberStore = create<MemberState>((set, get) => ({
   },
   provisionMemberAuth: async (id, email) => {
     const res = await provisionMemberAuthAction(id, email)
+    if (res.success) await get().refreshWorkspace()
+    return res
+  },
+  bulkProvisionMemberAuth: async (memberIds, mode = "activate_only") => {
+    const res = await bulkProvisionMemberAuthAction(memberIds, mode)
     if (res.success) await get().refreshWorkspace()
     return res
   },

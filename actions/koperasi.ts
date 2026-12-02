@@ -119,6 +119,7 @@ export async function getWorkspaceDataAction(preloaded?: {
       id: m.id,
       nik: m.nik,
       email: m.email || '',
+      has_portal_access: Boolean(m.auth_id),
       nama: m.nama,
       departemen: m.departemen,
       status: m.status as 'Aktif' | 'Inaktif',
@@ -1078,6 +1079,8 @@ export async function deleteTransactionAction(txId: string) {
 export async function updateMemberProfileAction(
   memberId: string,
   input: {
+    nik?: string
+    email?: string
     nama: string
     departemen: string
     status: 'Aktif' | 'Inaktif'
@@ -1097,12 +1100,63 @@ export async function updateMemberProfileAction(
       await verifyMemberLimit(property.tenant_id, 1)
     }
 
+    const nextNik =
+      input.nik !== undefined ? input.nik.trim().toLowerCase().replace(/\s+/g, '') : member.nik
+    if (!nextNik) throw new Error('NIK anggota tidak boleh kosong.')
+
+    if (nextNik !== member.nik) {
+      const nikDuplicate = await prisma.member.findFirst({
+        where: { property_id: property.id, nik: nextNik, deletedAt: null, id: { not: member.id } },
+        select: { id: true },
+      })
+      if (nikDuplicate) throw new Error(`NIK "${nextNik}" sudah dipakai anggota lain.`)
+    }
+
+    const nextEmail =
+      input.email !== undefined ? input.email.trim().toLowerCase() || null : member.email
+    if (nextEmail && !nextEmail.includes('@')) {
+      throw new Error('Format email tidak valid.')
+    }
+
+    if (nextEmail && nextEmail !== member.email) {
+      const existingUser = await prisma.user.findUnique({
+        where: { email: nextEmail },
+        select: { id: true },
+      })
+      if (existingUser && existingUser.id !== member.user_id) {
+        throw new Error(`Email "${nextEmail}" sudah digunakan akun lain di sistem.`)
+      }
+    }
+
     const nextRole = input.app_role === 'ADMIN' ? 'ADMIN' : 'MEMBER'
+
+    if (member.auth_id && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const authUpdatePayload: {
+        email?: string
+        email_confirm?: boolean
+        app_metadata: { koperasi_role: string; tenant_id: string }
+      } = {
+        app_metadata: { koperasi_role: nextRole, tenant_id: property.tenant_id },
+      }
+      if (nextEmail && nextEmail !== member.email) {
+        authUpdatePayload.email = nextEmail
+        authUpdatePayload.email_confirm = true
+      }
+      const { error: authUpdErr } = await supabaseAdmin.auth.admin.updateUserById(
+        member.auth_id,
+        authUpdatePayload
+      )
+      if (authUpdErr && nextEmail && nextEmail !== member.email) {
+        throw new Error(`Gagal mengubah email login: ${authUpdErr.message}`)
+      }
+    }
 
     await prisma.$transaction(async (tx) => {
       await tx.member.update({
         where: { id: member.id },
         data: {
+          nik: nextNik,
+          email: nextEmail,
           nama: input.nama.trim(),
           departemen: input.departemen.trim() || 'Umum',
           status: input.status,
@@ -1112,18 +1166,14 @@ export async function updateMemberProfileAction(
       if (member.user_id) {
         await tx.user.update({
           where: { id: member.user_id },
-          data: { name: input.nama.trim(), app_role: nextRole },
+          data: {
+            name: input.nama.trim(),
+            app_role: nextRole,
+            ...(nextEmail ? { email: nextEmail } : {}),
+          },
         })
       }
     })
-
-    if (member.auth_id && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-      await supabaseAdmin.auth.admin
-        .updateUserById(member.auth_id, {
-          app_metadata: { koperasi_role: nextRole, tenant_id: property.tenant_id },
-        })
-        .catch(() => {})
-    }
 
     await writeAuditLog(prisma, {
       tenantId: property.tenant_id,
@@ -1132,8 +1182,20 @@ export async function updateMemberProfileAction(
       action: 'UPDATE_MEMBER_PROFILE',
       entity: 'Member',
       entityId: member.id,
-      beforeState: { nama: member.nama, departemen: member.departemen, status: member.status },
-      afterState: { nama: input.nama.trim(), departemen: input.departemen, status: input.status },
+      beforeState: {
+        nik: member.nik,
+        email: member.email,
+        nama: member.nama,
+        departemen: member.departemen,
+        status: member.status,
+      },
+      afterState: {
+        nik: nextNik,
+        email: nextEmail,
+        nama: input.nama.trim(),
+        departemen: input.departemen,
+        status: input.status,
+      },
     })
 
     revalidatePath('/', 'layout')
@@ -1281,6 +1343,7 @@ export async function bulkImportMembersAction(
   rows: Array<{
     nik: string
     nama: string
+    email?: string
     departemen?: string
     status?: 'Aktif' | 'Inaktif'
     saldo_pokok?: number
@@ -1296,6 +1359,7 @@ export async function bulkImportMembersAction(
       .map((r) => ({
         nik: String(r.nik || '').trim().toLowerCase().replace(/\s+/g, ''),
         nama: String(r.nama || '').trim(),
+        email: r.email && String(r.email).includes('@') ? String(r.email).trim().toLowerCase() : null,
         departemen: String(r.departemen || 'Umum').trim() || 'Umum',
         status: (r.status === 'Inaktif' ? 'Inaktif' : 'Aktif') as 'Aktif' | 'Inaktif',
         saldo_pokok: Math.max(0, Number(r.saldo_pokok || 0)),
@@ -1332,6 +1396,7 @@ export async function bulkImportMembersAction(
         data: toInsert.map((r) => ({
           property_id: property.id,
           nik: r.nik,
+          email: r.email,
           nama: r.nama,
           departemen: r.departemen,
           status: r.status,
@@ -1358,6 +1423,165 @@ export async function bulkImportMembersAction(
     return { success: true, imported: toInsert.length, skipped: cleaned.length - toInsert.length }
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : 'Gagal mengimpor data anggota.' }
+  }
+}
+
+export async function bulkProvisionMemberAuthAction(
+  memberIds: string[],
+  mode: 'activate_only' | 'activate_and_reset' = 'activate_only'
+) {
+  try {
+    const { ctx, property } = await requirePropertyAccess(['ADMIN', 'GM', 'OWNER', 'SUPER_ADMIN'])
+    await verifyTenantSubscription()
+
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error('SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di server.')
+    }
+
+    const members = await prisma.member.findMany({
+      where: {
+        property_id: property.id,
+        deletedAt: null,
+        status: 'Aktif',
+        ...(memberIds.length > 0 ? { id: { in: memberIds } } : {}),
+      },
+      orderBy: { nama: 'asc' },
+    })
+
+    const results: Array<{
+      id: string
+      nik: string
+      nama: string
+      email: string
+      tempPin: string
+      action: 'created' | 'reset'
+    }> = []
+    const skipped: Array<{ nama: string; reason: string }> = []
+
+    for (const member of members) {
+      const cleanEmail = member.email?.trim().toLowerCase() || ''
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        skipped.push({ nama: member.nama, reason: 'Email belum diisi' })
+        continue
+      }
+
+      if (mode === 'activate_only' && member.auth_id) {
+        continue
+      }
+
+      const tempPin = generateTemporaryPin()
+
+      try {
+        if (member.auth_id) {
+          const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(member.auth_id, {
+            email: cleanEmail,
+            password: tempPin,
+            email_confirm: true,
+            user_metadata: { full_name: member.nama, needs_password_reset: true },
+            app_metadata: { koperasi_role: member.app_role, tenant_id: property.tenant_id },
+          })
+          if (updErr) throw new Error(updErr.message)
+
+          await prisma.member.update({
+            where: { id: member.id },
+            data: { email: cleanEmail, is_first_login: true },
+          })
+
+          results.push({
+            id: member.id,
+            nik: member.nik,
+            nama: member.nama,
+            email: cleanEmail,
+            tempPin,
+            action: 'reset',
+          })
+        } else {
+          const existingUser = await prisma.user.findUnique({ where: { email: cleanEmail } })
+          if (existingUser) {
+            skipped.push({ nama: member.nama, reason: `Email ${cleanEmail} sudah terpakai` })
+            continue
+          }
+
+          const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.createUser({
+            email: cleanEmail,
+            password: tempPin,
+            email_confirm: true,
+            user_metadata: { full_name: member.nama, needs_password_reset: true },
+            app_metadata: { koperasi_role: member.app_role, tenant_id: property.tenant_id },
+          })
+          if (authErr || !authData.user) {
+            throw new Error(authErr?.message || 'Gagal membuat akun auth.')
+          }
+
+          const newAuthId = authData.user.id
+          try {
+            await prisma.$transaction(async (tx) => {
+              const u = await tx.user.create({
+                data: {
+                  tenant_id: property.tenant_id,
+                  auth_id: newAuthId,
+                  email: cleanEmail,
+                  name: member.nama,
+                  app_role: member.app_role,
+                },
+              })
+              await tx.member.update({
+                where: { id: member.id },
+                data: {
+                  email: cleanEmail,
+                  user_id: u.id,
+                  auth_id: newAuthId,
+                  is_first_login: true,
+                },
+              })
+            })
+          } catch (dbErr) {
+            await supabaseAdmin.auth.admin.deleteUser(newAuthId).catch(() => {})
+            throw dbErr
+          }
+
+          results.push({
+            id: member.id,
+            nik: member.nik,
+            nama: member.nama,
+            email: cleanEmail,
+            tempPin,
+            action: 'created',
+          })
+        }
+      } catch (itemErr) {
+        skipped.push({
+          nama: member.nama,
+          reason: itemErr instanceof Error ? itemErr.message : 'Gagal aktivasi',
+        })
+      }
+    }
+
+    if (results.length > 0) {
+      await writeAuditLog(prisma, {
+        tenantId: property.tenant_id,
+        propertyId: property.id,
+        actorId: ctx.user!.id,
+        action: 'BULK_PROVISION_MEMBER_PORTAL',
+        entity: 'Member',
+        entityId: property.id,
+        afterState: {
+          mode,
+          activated_or_reset: results.length,
+          skipped: skipped.length,
+        },
+      })
+    }
+
+    revalidatePath('/', 'layout')
+    return { success: true, results, skipped }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Gagal menjalankan aktivasi massal.',
+      results: [],
+      skipped: [],
+    }
   }
 }
 
